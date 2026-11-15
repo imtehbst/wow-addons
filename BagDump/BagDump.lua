@@ -1,5 +1,8 @@
 -- BagDump: type /bagdump to list every item in your bags (and bank, if it is
 -- open) plus your quest log, in a window you can copy from (Ctrl+A, Ctrl+C).
+-- /bagdump check sorts your quest items into Delete / Keep / Check yourself,
+-- using Questie's database when Questie is installed. Quest items also get a
+-- one-line verdict in their tooltip.
 -- Read-only: it never moves, sells or deletes anything.
 
 local C = C_Container
@@ -164,6 +167,243 @@ local function buildText()
   return table.concat(lines, "\n")
 end
 
+-------------------------------------------------------------------------------
+-- Quest item check (/bagdump check and the tooltip line)
+-------------------------------------------------------------------------------
+
+-- Questie's database, if Questie is installed and has finished loading.
+-- Questie's internals aren't a published API, so every call is wrapped and any
+-- failure just means "Questie couldn't tell us".
+local function questieDB()
+  local loader = _G.QuestieLoader
+  if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
+  local ok, db = pcall(loader.ImportModule, loader, "QuestieDB")
+  if ok and type(db) == "table" and type(db.QueryItemSingle) == "function" then return db end
+  return nil
+end
+
+local function dbQuery(db, fn, id, key)
+  if not db or type(db[fn]) ~= "function" then return nil end
+  local ok, v = pcall(db[fn], id, key)
+  if ok then return v end
+  return nil
+end
+
+local function addIDs(out, v)
+  if type(v) == "number" then out[v] = true
+  elseif type(v) == "table" then for _, q in pairs(v) do if type(q) == "number" then out[q] = true end end end
+end
+
+-- quests Questie links to this item: ones that need it, and ones it starts
+local function questieQuestsFor(db, itemID)
+  local ids = {}
+  addIDs(ids, dbQuery(db, "QueryItemSingle", itemID, "relatedQuests"))
+  addIDs(ids, dbQuery(db, "QueryItemSingle", itemID, "startQuest"))
+  return ids
+end
+
+local completedCache
+local function isQuestDone(questID)
+  if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+    local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
+    if ok and v ~= nil then return v and true or false end
+  end
+  if IsQuestFlaggedCompleted then
+    local ok, v = pcall(IsQuestFlaggedCompleted, questID)
+    if ok and v ~= nil then return v and true or false end
+  end
+  if not completedCache and GetQuestsCompleted then
+    local ok, t = pcall(GetQuestsCompleted)
+    completedCache = (ok and type(t) == "table") and t or {}
+  end
+  if completedCache and completedCache[questID] then return true end
+  local q = _G.Questie
+  if type(q) == "table" and q.db and q.db.char and type(q.db.char.complete) == "table" then
+    return q.db.char.complete[questID] and true or false
+  end
+  return false
+end
+
+local function questName(db, questID)
+  local n = dbQuery(db, "QueryQuestSingle", questID, "name")
+  if type(n) ~= "string" and C_QuestLog and C_QuestLog.GetTitleForQuestID then
+    local ok, t = pcall(C_QuestLog.GetTitleForQuestID, questID)
+    if ok then n = t end
+  end
+  return (type(n) == "string" and n ~= "") and n or ("quest " .. questID)
+end
+
+-- what your quest log currently asks for: quest IDs, and objective text (lower case)
+local function readQuestLog()
+  local inLog, objectives = {}, {}
+  local function addObjectives(index, questID)
+    if questID and C_QuestLog and C_QuestLog.GetQuestObjectives then
+      local ok, objs = pcall(C_QuestLog.GetQuestObjectives, questID)
+      if ok and type(objs) == "table" then
+        for _, o in ipairs(objs) do if o.text then objectives[#objectives + 1] = o.text:lower() end end
+      end
+    end
+    if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard and index then
+      for j = 1, (GetNumQuestLeaderBoards(index) or 0) do
+        local text = GetQuestLogLeaderBoard(j, index)
+        if text then objectives[#objectives + 1] = text:lower() end
+      end
+    end
+  end
+  if GetQuestLogTitle and GetNumQuestLogEntries then
+    if ExpandQuestHeader then pcall(ExpandQuestHeader, 0) end
+    for i = 1, (GetNumQuestLogEntries() or 0) do
+      local title, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+      if title and not isHeader then
+        if questID then inLog[questID] = true end
+        addObjectives(i, questID)
+      end
+    end
+  elseif C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+    for i = 1, (C_QuestLog.GetNumQuestLogEntries() or 0) do
+      local info = C_QuestLog.GetInfo(i)
+      if info and not info.isHeader and info.questID then
+        inLog[info.questID] = true
+        addObjectives(nil, info.questID)
+      end
+    end
+  end
+  return inLog, objectives
+end
+
+local function logNeedsName(objectives, name)
+  if not name then return false end
+  local n = name:lower()
+  for _, o in ipairs(objectives) do
+    if o:find(n, 1, true) then return true end
+  end
+  return false
+end
+
+-- verdict for one quest item: "DELETE", "KEEP" or "CHECK", plus a reason
+local function verdictFor(db, log, itemID, name, startsQuest)
+  local inLog, objectives = log[1], log[2]
+  if logNeedsName(objectives, name) then return "KEEP", "a quest in your log needs it" end
+
+  local related = db and questieQuestsFor(db, itemID) or {}
+  if startsQuest and startsQuest ~= 0 then related[startsQuest] = true end
+
+  local any, open, done = false, {}, {}
+  for q in pairs(related) do
+    any = true
+    if inLog[q] then return "KEEP", "for " .. questName(db, q) .. ", which is in your log" end
+    if isQuestDone(q) then done[#done + 1] = questName(db, q) else open[#open + 1] = questName(db, q) end
+  end
+
+  if not any then
+    if db then return "DELETE", "nothing in your log needs it, and Questie doesn't link it to any quest" end
+    return "DELETE", "nothing in your log needs it (install or enable Questie for a surer answer)"
+  end
+  if #open == 0 then return "DELETE", "already done: " .. table.concat(done, ", ") end
+  return "CHECK", "for " .. table.concat(open, ", ") .. ", which you haven't done or picked up (could be repeatable)"
+end
+
+local function isQuestItemID(itemID)
+  local _, _, _, _, _, _, _, _, _, _, _, classID = GetItemInfoFn(itemID)
+  return classID == 12
+end
+
+local function buildCheck()
+  local db = questieDB()
+  completedCache = nil
+  local log = { readQuestLog() }
+  local groups = { DELETE = {}, CHECK = {}, KEEP = {} }
+  local seen = {}
+  local bags = {}
+  for bag = 0, (NUM_BAG_SLOTS or 4) do bags[#bags + 1] = bag end
+  local keyring = KEYRING_CONTAINER or (Enum and Enum.BagIndex and Enum.BagIndex.Keyring)
+  if keyring then bags[#bags + 1] = keyring end
+  local last = NUM_BAG_SLOTS or 4
+  for bag = last + 1, last + (NUM_BANKBAGSLOTS or 7) + 1 do bags[#bags + 1] = bag end
+  if bankOpen then bags[#bags + 1] = BANK_CONTAINER or -1 end
+  for _, bag in ipairs(bags) do
+    for slot = 1, numSlots(bag) do
+      local ok, itemID, count, link = pcall(slotItem, bag, slot)
+      if ok and itemID and not seen[itemID] then
+        local okQ, isQuestItem, startsQuest = pcall(slotQuestInfo, bag, slot)
+        if (okQ and isQuestItem) or (okQ and startsQuest and startsQuest ~= 0) or isQuestItemID(itemID) then
+          seen[itemID] = true
+          local name = GetItemInfoFn(itemID) or (link and link:match("%[(.-)%]")) or ("item " .. itemID)
+          local v, why = verdictFor(db, log, itemID, name, okQ and startsQuest or nil)
+          local g = groups[v]
+          g[#g + 1] = string.format("%s (%d) - %s", name, itemID, why)
+        end
+      end
+    end
+  end
+  local lines = {}
+  lines[#lines + 1] = "BagDump check - quest items in your bags" .. (bankOpen and " and bank" or "")
+  lines[#lines + 1] = db and "Using Questie's database." or "Questie not found (or still loading): checking against your quest log only."
+  lines[#lines + 1] = "Nothing is deleted for you. Read before you bin anything."
+  local function section(title, list)
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = string.format("===== %s (%d) =====", title, #list)
+    table.sort(list)
+    for _, l in ipairs(list) do lines[#lines + 1] = l end
+    if #list == 0 then lines[#lines + 1] = "(none)" end
+  end
+  section("DELETE - not needed", groups.DELETE)
+  section("CHECK YOURSELF", groups.CHECK)
+  section("KEEP", groups.KEEP)
+  return table.concat(lines, "\n")
+end
+
+-- one-line verdict in a quest item's tooltip (cached; refreshed when your quest log changes)
+local tipCache = {}
+local logChanged = CreateFrame("Frame")
+logChanged:RegisterEvent("QUEST_LOG_UPDATE")
+logChanged:RegisterEvent("QUEST_TURNED_IN")
+logChanged:SetScript("OnEvent", function() tipCache = {} end)
+
+local COLOR = { DELETE = "|cffff6060", CHECK = "|cffffd040", KEEP = "|cff60ff60" }
+local LABEL = { DELETE = "Not needed", CHECK = "Check yourself", KEEP = "Keep" }
+
+local function addTooltipLine(tip, itemID)
+  if not itemID or not isQuestItemID(itemID) then return end
+  local entry = tipCache[itemID]
+  if not entry then
+    local ok, v, why = pcall(function()
+      return verdictFor(questieDB(), { readQuestLog() }, itemID, (GetItemInfoFn(itemID)), nil)
+    end)
+    if not ok then return end
+    entry = { v, why }
+    tipCache[itemID] = entry
+  end
+  tip:AddLine(COLOR[entry[1]] .. "BagDump: " .. LABEL[entry[1]] .. "|r - " .. entry[2], 1, 1, 1, true)
+  tip:Show()
+end
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data)
+    if tip == GameTooltip and data and data.id then addTooltipLine(tip, data.id) end
+  end)
+elseif GameTooltip and GameTooltip.HookScript then
+  pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetItem", function(tip)
+    local _, link = tip:GetItem()
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if id then addTooltipLine(tip, id) end
+  end)
+end
+
+local function debugText()
+  local db = questieDB()
+  local lines = { "BagDump debug" }
+  lines[#lines + 1] = "QuestieLoader found: " .. tostring(type(_G.QuestieLoader) == "table")
+  lines[#lines + 1] = "QuestieDB usable: " .. tostring(db ~= nil)
+  if db then
+    local hs = 6948 -- Hearthstone, to see whether item lookups answer at all
+    lines[#lines + 1] = "QueryItemSingle(6948, name): " .. tostring(dbQuery(db, "QueryItemSingle", hs, "name"))
+    lines[#lines + 1] = "QueryItemSingle relatedQuests works: " .. tostring(dbQuery(db, "QueryItemSingle", 17696, "relatedQuests") ~= nil)
+  end
+  lines[#lines + 1] = "IsQuestFlaggedCompleted available: " .. tostring((C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted) ~= nil)
+  return table.concat(lines, "\n")
+end
+
 local frame, editBox
 local function show(text)
   if not frame then
@@ -204,8 +444,10 @@ local function show(text)
 end
 
 SLASH_BAGDUMP1 = "/bagdump"
-SlashCmdList["BAGDUMP"] = function()
-  local ok, text = pcall(buildText)
+SlashCmdList["BAGDUMP"] = function(msg)
+  msg = (msg or ""):lower():match("^%s*(%S*)")
+  local builder = (msg == "check" and buildCheck) or (msg == "debug" and debugText) or buildText
+  local ok, text = pcall(builder)
   if not ok then
     print("|cffff5555BagDump error:|r " .. tostring(text) .. "  (copy this line to Claude)")
     return
