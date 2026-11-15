@@ -11,4 +11,4 @@ Type `/bagdump` to open a window listing everything in your bags and your quest 
 
 ### Install
 
-Copy the `BagDump` folder into `World of Warcraft/_classic_era_/Interface/AddOns/` (the folder your other addons are in), then restart the game or type `/reload`.
+Copy the `BagDump` folder into the game's `Interface/AddOns` folder (the same folder your other addons, like MythicSim, are in), then restart the game or type `/reload`.
