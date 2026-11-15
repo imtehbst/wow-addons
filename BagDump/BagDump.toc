@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: BagDump
+## Notes: /bagdump lists your bag items and quest log in a window you can copy from.
+## Version: 1.1
+
+BagDump.lua
