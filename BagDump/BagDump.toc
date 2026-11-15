@@ -1,6 +1,7 @@
 ## Interface: 16001
 ## Title: BagDump
-## Notes: /bagdump lists your bag items and quest log in a window you can copy from.
-## Version: 1.1
+## Notes: /bagdump lists your bags and quest log; /bagdump check says which quest items you no longer need (uses Questie if installed).
+## Version: 1.2
+## OptionalDeps: Questie, QuestieDB
 
 BagDump.lua
