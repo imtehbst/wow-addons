@@ -174,7 +174,14 @@ end
 -- Questie's database, if Questie is installed and has finished loading.
 -- Questie's internals aren't a published API, so every call is wrapped and any
 -- failure just means "Questie couldn't tell us".
+-- Checked against Questie for Forever (Nov 2026): QuestieDB.QueryItemSingle and
+-- QueryQuestSingle are plain functions (id, field) bound to LibQuestieDB, and the
+-- item fields are "relatedQuests" and "startQuest". We wait for Questie.started,
+-- because before that the database hasn't had Questie's corrections applied and
+-- the first read can compile a whole data file in one go.
 local function questieDB()
+  local q = _G.Questie
+  if type(q) ~= "table" or q.started ~= true then return nil end
   local loader = _G.QuestieLoader
   if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
   local ok, db = pcall(loader.ImportModule, loader, "QuestieDB")
@@ -216,12 +223,7 @@ local function isQuestDone(questID)
     local ok, t = pcall(GetQuestsCompleted)
     completedCache = (ok and type(t) == "table") and t or {}
   end
-  if completedCache and completedCache[questID] then return true end
-  local q = _G.Questie
-  if type(q) == "table" and q.db and q.db.char and type(q.db.char.complete) == "table" then
-    return q.db.char.complete[questID] and true or false
-  end
-  return false
+  return (completedCache and completedCache[questID]) and true or false
 end
 
 local function questName(db, questID)
@@ -394,6 +396,7 @@ local function debugText()
   local db = questieDB()
   local lines = { "BagDump debug" }
   lines[#lines + 1] = "QuestieLoader found: " .. tostring(type(_G.QuestieLoader) == "table")
+  lines[#lines + 1] = "Questie finished loading: " .. tostring(type(_G.Questie) == "table" and _G.Questie.started == true)
   lines[#lines + 1] = "QuestieDB usable: " .. tostring(db ~= nil)
   if db then
     local hs = 6948 -- Hearthstone, to see whether item lookups answer at all

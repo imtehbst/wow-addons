@@ -2,6 +2,6 @@
 ## Title: BagDump
 ## Notes: /bagdump lists your bags and quest log; /bagdump check says which quest items you no longer need (uses Questie if installed).
 ## Version: 1.2
-## OptionalDeps: Questie
+## OptionalDeps: Questie, QuestieDB
 
 BagDump.lua
