@@ -132,12 +132,71 @@ local function reachable(unit)
   if not UnitExists(unit) then return false end
   if plain(UnitIsConnected(unit)) == false then return false end
   if plain(UnitIsDeadOrGhost(unit)) then return false end
-  if UnitIsUnit(unit, "player") then return true end
+  return true
+end
+
+local THORNS_RANGE = 30 -- yards
+
+local function show(v)
+  if issecret(v) then return "secret" end
+  return tostring(v)
+end
+
+local function yesNo(v)
+  if v == true or v == 1 then return true end
+  if v == false or v == 0 then return false end
+  return nil
+end
+
+-- Each range check, as true / false / nil (nil = the game won't say), plus the
+-- raw values for /thorns debug. Tried in order; the first real answer wins.
+local function rangeChecks(unit)
+  local results = {}
+  local function add(label, answer, raw) results[#results + 1] = { label, answer, raw } end
+
+  -- 1. Thorns' own range
+  if C_Spell and C_Spell.IsSpellInRange then
+    local ok, r = pcall(C_Spell.IsSpellInRange, THORNS, unit)
+    if not ok or plain(r) == nil then ok, r = pcall(C_Spell.IsSpellInRange, THORNS_ID, unit) end
+    local v = nil
+    if ok then v = plain(r) end
+    add("IsSpellInRange", yesNo(v),
+      ok and show(r) or "error")
+  end
+  -- 2. exact distance (open world only; blocked in instances)
+  if UnitDistanceSquared then
+    local ok, d2, checked = pcall(UnitDistanceSquared, unit)
+    local d, c = ok and plain(d2) or nil, ok and plain(checked) or nil
+    local answer = nil
+    if c and type(d) == "number" then answer = d <= THORNS_RANGE * THORNS_RANGE end
+    add("UnitDistanceSquared", answer,
+      ok and ((type(d) == "number" and string.format("%.0f", math.sqrt(d)) or show(d2)) .. " yd, checked=" .. show(checked)) or "error")
+  end
+  -- 3. follow distance (28 yd), only allowed outside combat
+  if CheckInteractDistance and not InCombatLockdown() then
+    local ok, r = pcall(CheckInteractDistance, unit, 4)
+    local v = nil
+    if ok then v = plain(r) end
+    add("CheckInteractDistance", yesNo(v),
+      ok and show(r) or "error")
+  end
+  -- 4. party-frame range (about 40 yd)
   if UnitInRange then
     local ok, inRange, checked = pcall(UnitInRange, unit)
-    if ok and plain(checked) and plain(inRange) == false then return false end
+    local answer = nil
+    if ok and plain(checked) then answer = yesNo(plain(inRange)) end
+    add("UnitInRange", answer, ok and ("inRange=" .. show(inRange) .. ", checked=" .. show(checked)) or "error")
   end
-  return true
+  return results
+end
+
+-- true / false, or nil if no check gives an answer
+local function inThornsRange(unit)
+  if UnitIsUnit(unit, "player") then return true end
+  for _, r in ipairs(rangeChecks(unit)) do
+    if r[2] ~= nil then return r[2], r[1] end
+  end
+  return nil
 end
 
 -- the first tank in the group who needs Thorns, plus "missing" or "low", or nil
@@ -213,6 +272,12 @@ local function update()
   if not db or InCombatLockdown() then return end
   local unit, why
   if db.enabled ~= false then unit, why = tankNeedingThorns() end
+  if unit and inThornsRange(unit) == false then
+    -- tank still needs Thorns but is too far away: hide, and don't replay the
+    -- sound when they come back in range
+    btn:Hide()
+    return
+  end
   if unit then
     local name = unitName(unit) or "the tank"
     btn:SetAttribute("unit", unit)
@@ -260,7 +325,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ThornsNagDB = ThornsNagDB or {}
     db = ThornsNagDB
     placeButton()
-    C_Timer.NewTicker(5, queueUpdate) -- catches range changes and Thorns running low
+    C_Timer.NewTicker(1, queueUpdate) -- catches range changes and Thorns running low
   elseif event == "PLAYER_REGEN_DISABLED" then
     -- this fires just before combat lockdown starts, so hiding is still allowed
     btn:Hide()
@@ -289,6 +354,8 @@ local function status()
       if isTank(unit) then
         local has = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         local state = (has == true and "has Thorns") or (has == false and "no Thorns") or "can't see their buffs"
+        local r = inThornsRange(unit)
+        state = state .. ((r == true and ", in range") or (r == false and ", out of range") or ", range unknown")
         tanks[#tanks + 1] = (unitName(unit) or unit) .. " (" .. state .. ")"
       end
     end
@@ -322,6 +389,22 @@ SlashCmdList["THORNSNAG"] = function(msg)
     db.point = nil
     placeButton()
     say("Button moved back to the middle of the screen.")
+  elseif cmd == "debug" then
+    if not IsInGroup() then say("Join a group first.") return end
+    for _, unit in ipairs(groupUnits()) do
+      if not UnitIsUnit(unit, "player") then
+        local tank = isTank(unit) and " (tank)" or ""
+        say((unitName(unit) or unit) .. tank .. ":")
+        for _, r in ipairs(rangeChecks(unit)) do
+          local a = (r[2] == true and "in range") or (r[2] == false and "OUT of range") or "no answer"
+          print("   " .. r[1] .. ": " .. a .. "  [" .. tostring(r[3]) .. "]")
+        end
+        local final, by = inThornsRange(unit)
+        print("   => " .. ((final == true and "in range") or (final == false and "out of range") or "unknown") .. (by and (" (from " .. by .. ")") or ""))
+      end
+    end
+    say("In combat right now: " .. tostring(InCombatLockdown()))
+    return
   elseif cmd == "help" then
     say("/thorns - status   /thorns tank - set your target as the tank (no target: automatic)")
     say("/thorns sound - sound on/off   /thorns on|off - reminders   /thorns reset - move the button back")
