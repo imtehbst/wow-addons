@@ -200,12 +200,73 @@ local function inThornsRange(unit)
 end
 
 -- the first tank in the group who needs Thorns, plus "missing" or "low", or nil
+-------------------------------------------------------------------------------
+-- Your own Thorns casts. Some places (dungeons, at least) hide other players'
+-- buffs from addons, but your own casts are never hidden, so when the tank's
+-- buffs can't be read we go by when you last put Thorns on them.
+-------------------------------------------------------------------------------
+
+local THORNS_DURATION = 600 -- seconds (10 minutes)
+local lastCast = {}  -- tank name -> GetTime() of your last Thorns on them
+local sentTo = {}    -- cast GUID -> target name, between SENT and SUCCEEDED
+local buttonUnit     -- who the Thorns button last pointed at
+
+local function isThornsSpell(spellID)
+  spellID = plain(spellID)
+  if spellID and THORNS_IDS[spellID] then return true end
+  local n = spellID and spellName(spellID)
+  return n ~= nil and THORNS_NAMES[n] == true
+end
+
+local casts = CreateFrame("Frame")
+casts:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
+casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+casts:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
+  if event == "UNIT_SPELLCAST_SENT" then
+    -- (unit, targetName, castGUID, spellID)
+    local target, guid = plain(a2), plain(a3)
+    if guid and isThornsSpell(a4) then sentTo[guid] = target end
+  else
+    -- (unit, castGUID, spellID)
+    local guid = plain(a2)
+    if not isThornsSpell(a3) then return end
+    local target = guid and sentTo[guid]
+    if guid then sentTo[guid] = nil end
+    if not target or target == "" then
+      -- fall back to whoever the button was pointing at
+      target = buttonUnit and unitName(buttonUnit)
+    end
+    if target then
+      lastCast[(target:match("^([^%-]+)"))] = GetTime() -- drop any "-Realm"
+    end
+  end
+end)
+
+-- "missing", "low" or nil, from your own casts only
+local function fromOwnCasts(name)
+  local t = name and lastCast[name]
+  if not t then return "missing" end
+  local left = THORNS_DURATION - (GetTime() - t)
+  if left <= 0 then lastCast[name] = nil return "missing" end
+  if left < REFRESH then return "low" end
+  return nil
+end
+
+-- the first tank in the group who needs Thorns, plus "missing" / "low" /
+-- "guess" (buffs hidden, going by your own casts), or nil
 local function tankNeedingThorns()
   for _, unit in ipairs(groupUnits()) do
+    local name = unitName(unit)
+    if name and plain(UnitIsDeadOrGhost(unit)) then lastCast[name] = nil end -- buffs drop on death
     if reachable(unit) and isTank(unit) then
       local has, expires = findBuff(unit, THORNS_IDS, THORNS_NAMES)
       if has == false then return unit, "missing" end
       if has and expires and expires > 0 and expires - GetTime() < REFRESH then return unit, "low" end
+      if has == nil then
+        local why = fromOwnCasts(name)
+        if why == "missing" then return unit, "guess" end
+        if why == "low" then return unit, "low" end
+      end
     end
   end
   return nil
@@ -281,8 +342,11 @@ local function update()
   if unit then
     local name = unitName(unit) or "the tank"
     btn:SetAttribute("unit", unit)
+    buttonUnit = unit
     if why == "low" then
       label:SetText(THORNS .. " running low on " .. name)
+    elseif why == "guess" then
+      label:SetText("No " .. THORNS .. " from you on " .. name)
     else
       label:SetText("No " .. THORNS .. " on " .. name)
     end
@@ -354,6 +418,10 @@ local function status()
       if isTank(unit) then
         local has = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         local state = (has == true and "has Thorns") or (has == false and "no Thorns") or "can't see their buffs"
+        if has == nil then
+          local t = lastCast[unitName(unit) or ""]
+          state = state .. (t and string.format(", your Thorns cast %d min ago", math.floor((GetTime() - t) / 60)) or ", you haven't cast Thorns on them")
+        end
         local r = inThornsRange(unit)
         state = state .. ((r == true and ", in range") or (r == false and ", out of range") or ", range unknown")
         tanks[#tanks + 1] = (unitName(unit) or unit) .. " (" .. state .. ")"
