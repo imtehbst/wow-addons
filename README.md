@@ -2,10 +2,19 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## BagDump (v1.1)
+## ThornsNag (v1.0)
+
+Druid only. When you're in a group and the tank doesn't have Thorns (or has less than 30 seconds left), a Thorns button pops up with the tank's name and a sound plays once. Click the button to cast Thorns on them. It stays hidden in combat.
+
+- The tank is whoever you set with `/thorns tank`, otherwise anyone with the Tank role, otherwise anyone in Bear Form, Defensive Stance or Righteous Fury with no role set.
+- `/thorns` shows who it thinks the tank is. `/thorns help` lists the other commands.
+- Shift-drag the button to move it.
+
+## BagDump (v1.2)
 
 Type `/bagdump` to open a window listing everything in your bags and your quest log, ready to copy and paste.
 
+- `/bagdump check` sorts your quest items into Delete / Check yourself / Keep (uses Questie if installed), and quest item tooltips get a one-line verdict.
 - Bank contents are included only while the bank window is open.
 - The keyring is listed as the keyring, not as bank.
 
