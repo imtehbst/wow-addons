@@ -140,13 +140,13 @@ local function reachable(unit)
   return true
 end
 
--- the first tank in the group who needs Thorns, or nil
+-- the first tank in the group who needs Thorns, plus "missing" or "low", or nil
 local function tankNeedingThorns()
   for _, unit in ipairs(groupUnits()) do
     if reachable(unit) and isTank(unit) then
       local has, expires = findBuff(unit, THORNS_IDS, THORNS_NAMES)
-      if has == false then return unit end
-      if has and expires and expires > 0 and expires - GetTime() < REFRESH then return unit end
+      if has == false then return unit, "missing" end
+      if has and expires and expires > 0 and expires - GetTime() < REFRESH then return unit, "low" end
     end
   end
   return nil
@@ -211,11 +211,16 @@ local alertedFor -- tank we already played the sound for
 
 local function update()
   if not db or InCombatLockdown() then return end
-  local unit = (db.enabled ~= false) and tankNeedingThorns() or nil
+  local unit, why
+  if db.enabled ~= false then unit, why = tankNeedingThorns() end
   if unit then
     local name = unitName(unit) or "the tank"
     btn:SetAttribute("unit", unit)
-    label:SetText(THORNS .. " on " .. name)
+    if why == "low" then
+      label:SetText(THORNS .. " running low on " .. name)
+    else
+      label:SetText("No " .. THORNS .. " on " .. name)
+    end
     btn:Show()
     if db.sound ~= false and alertedFor ~= name then
       PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959)
