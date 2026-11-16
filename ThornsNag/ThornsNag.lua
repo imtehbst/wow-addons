@@ -132,12 +132,29 @@ local function reachable(unit)
   if not UnitExists(unit) then return false end
   if plain(UnitIsConnected(unit)) == false then return false end
   if plain(UnitIsDeadOrGhost(unit)) then return false end
-  if UnitIsUnit(unit, "player") then return true end
-  if UnitInRange then
-    local ok, inRange, checked = pcall(UnitInRange, unit)
-    if ok and plain(checked) and plain(inRange) == false then return false end
-  end
   return true
+end
+
+-- true / false, or nil if the game won't say
+local function inThornsRange(unit)
+  if UnitIsUnit(unit, "player") then return true end
+  -- Thorns' own range: the most accurate answer
+  local ok, r
+  if C_Spell and C_Spell.IsSpellInRange then
+    ok, r = pcall(C_Spell.IsSpellInRange, THORNS, unit)
+    if not ok or plain(r) == nil then ok, r = pcall(C_Spell.IsSpellInRange, THORNS_ID, unit) end
+  elseif IsSpellInRange then
+    ok, r = pcall(IsSpellInRange, THORNS, unit)
+  end
+  r = ok and plain(r) or nil
+  if r == true or r == 1 then return true end
+  if r == false or r == 0 then return false end
+  -- fallback: the party-frame range check (about 40 yards)
+  if UnitInRange then
+    local ok2, inRange, checked = pcall(UnitInRange, unit)
+    if ok2 and plain(checked) then return plain(inRange) == true end
+  end
+  return nil
 end
 
 -- the first tank in the group who needs Thorns, plus "missing" or "low", or nil
@@ -213,6 +230,12 @@ local function update()
   if not db or InCombatLockdown() then return end
   local unit, why
   if db.enabled ~= false then unit, why = tankNeedingThorns() end
+  if unit and inThornsRange(unit) == false then
+    -- tank still needs Thorns but is too far away: hide, and don't replay the
+    -- sound when they come back in range
+    btn:Hide()
+    return
+  end
   if unit then
     local name = unitName(unit) or "the tank"
     btn:SetAttribute("unit", unit)
@@ -260,7 +283,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ThornsNagDB = ThornsNagDB or {}
     db = ThornsNagDB
     placeButton()
-    C_Timer.NewTicker(5, queueUpdate) -- catches range changes and Thorns running low
+    C_Timer.NewTicker(1, queueUpdate) -- catches range changes and Thorns running low
   elseif event == "PLAYER_REGEN_DISABLED" then
     -- this fires just before combat lockdown starts, so hiding is still allowed
     btn:Hide()
@@ -289,6 +312,8 @@ local function status()
       if isTank(unit) then
         local has = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         local state = (has == true and "has Thorns") or (has == false and "no Thorns") or "can't see their buffs"
+        local r = inThornsRange(unit)
+        state = state .. ((r == true and ", in range") or (r == false and ", out of range") or ", range unknown")
         tanks[#tanks + 1] = (unitName(unit) or unit) .. " (" .. state .. ")"
       end
     end
