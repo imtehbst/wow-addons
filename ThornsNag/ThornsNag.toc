@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: ThornsNag
+## Notes: Druid only. Reminds you when your group's tank doesn't have Thorns, with a button that casts it on them.
+## Version: 1.0
+## SavedVariablesPerCharacter: ThornsNagDB
+
+ThornsNag.lua
