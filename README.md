@@ -9,7 +9,7 @@ Druid only. When you're in a group and the tank doesn't have Thorns (or has less
 - The tank is whoever you set with `/thorns tank`, otherwise anyone with the Tank role, otherwise anyone in Bear Form, Defensive Stance or Righteous Fury with no role set.
 - `/thorns` shows who it thinks the tank is. `/thorns help` lists the other commands.
 - Shift-drag the button to move it.
-- **Omen of Clarity:** when Clearcasting procs, a pulsing icon with a countdown shows below the middle of the screen with a short ping, in combat too. `/thorns ooc` turns it on/off; `/thorns ooc test`, `move`, `sound` and `reset` do what they say.
+- **Omen of Clarity:** when Clearcasting procs, a pulsing icon with a countdown shows below the middle of the screen with a short ping, in combat too. `/thorns ooc` shows its status; `/thorns ooc on`, `off`, `test`, `move`, `sound` and `reset` do what they say. In combat the icon is shown by a Blizzard aura container, so the ping only plays when the game lets addons see your buffs.
 
 ## BagDump (v1.2)
 

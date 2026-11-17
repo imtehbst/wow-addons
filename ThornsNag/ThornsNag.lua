@@ -703,10 +703,13 @@ SlashCmdList["THORNSNAG"] = function(msg)
       db.ccPoint = nil
       placeCC()
       say("Clearcasting icon moved back to its starting spot.")
-    else
-      db.ooc = (db.ooc == false)
-      say("Clearcasting alert " .. (db.ooc and "on" or "off") .. ".")
+    elseif arg == "on" or arg == "off" then
+      db.ooc = (arg == "on")
+      say("Clearcasting alert " .. arg .. ".")
       updateCC()
+    else
+      say("Clearcasting alert is " .. ((db.ooc ~= false) and "ON" or "OFF") .. ", sound " .. ((db.oocSound ~= false) and "on" or "off") .. ".")
+      say("/thorns ooc on|off   /thorns ooc test   /thorns ooc move   /thorns ooc sound   /thorns ooc reset")
     end
     return
   elseif cmd == "tank" then
@@ -747,7 +750,7 @@ SlashCmdList["THORNSNAG"] = function(msg)
   elseif cmd == "help" then
     say("/thorns - status   /thorns tank - set your target as the tank (no target: automatic)")
     say("/thorns sound - sound on/off   /thorns on|off - reminders   /thorns reset - move the button back")
-    say("/thorns ooc - Clearcasting alert on/off   /thorns ooc test|move|sound|reset")
+    say("/thorns ooc - Clearcasting alert status   /thorns ooc on|off|test|move|sound|reset")
     return
   else
     status()
