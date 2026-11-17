@@ -429,6 +429,7 @@ fade:SetToAlpha(0.45)
 fade:SetDuration(0.5)
 
 local ccActive, ccExpires, ccMoving = false, nil, false
+local ccContainer -- Blizzard aura container, set up by buildCCContainer below
 local updateCC -- defined below
 
 cc:SetScript("OnUpdate", function()
@@ -472,13 +473,24 @@ end
 
 updateCC = function()
   if ccMoving then return end
+  if ccContainer then
+    local on = db and db.ooc ~= false
+    pcall(ccContainer.SetEnabled, ccContainer, on)
+    if on then ccContainer:Show() else ccContainer:Hide() end
+  end
   if not db or db.ooc == false then
     ccActive = false
     hideCC()
     return
   end
   local has, exp = clearcasting()
-  if has then
+  if has and ccContainer then
+    -- the container already shows the icon; we only add the sound
+    if not ccActive and db.oocSound ~= false then
+      PlaySound((SOUNDKIT and (SOUNDKIT.MAP_PING or SOUNDKIT.RAID_WARNING)) or 8959)
+    end
+    ccActive = true
+  elseif has then
     showCC((type(exp) == "number" and exp > 0) and exp or nil, not ccActive)
     ccActive = true
   elseif ccActive or cc:IsShown() then
@@ -517,10 +529,93 @@ local function testCC()
   end)
 end
 
+-- Blizzard aura container: Forever hides your own buffs from addons in combat,
+-- but an aura container can still show a frame while you have a given buff.
+-- Blizzard shows and hides it; our code never learns the buff is there, so
+-- this part can't play a sound. (Same thing Plater and DBM use.)
+local HAS_AURA_CONTAINERS = C_XMLUtil and C_XMLUtil.GetTemplateInfo
+  and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
+local CC_CONTAINER_IDS = { [16870] = true, [135700] = true } -- Clearcasting (classic / modern IDs)
+
+local function buildCCContainer()
+  if ccContainer or not HAS_AURA_CONTAINERS then return end
+  if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+    pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
+  end
+  if db and type(db.ccSeenIDs) == "table" then
+    for id in pairs(db.ccSeenIDs) do CC_CONTAINER_IDS[id] = true end
+  end
+  local ok, c = pcall(CreateFrame, "AuraContainer", "ThornsNagCCContainer", UIParent, "CustomAuraContainerTemplate")
+  if not ok or not c then return end
+  c:SetSize(56, 56)
+  c:SetPoint("CENTER", cc, "CENTER") -- follows the (usually hidden) cc frame, so /thorns ooc move moves it
+  c:SetFrameStrata("HIGH")
+  pcall(c.SetEnabled, c, false)
+  if c.SetEditModePreviewEnabled then pcall(c.SetEditModePreviewEnabled, c, false) end
+  local added = pcall(c.AddAuraSlot, c, "clearcasting", "HELPFUL", {
+    candidateFilters = { includeSpellIDs = CC_CONTAINER_IDS },
+    -- the slot frame is locked once this returns, so everything is built here
+    initializeFrame = function(slot)
+      slot:SetMouseMotionEnabled(false)
+      slot:SetMouseClickEnabled(false)
+      slot:SetSize(56, 56)
+      slot:SetPoint("CENTER", c, "CENTER")
+      local icon = slot:CreateTexture(nil, "ARTWORK")
+      icon:SetAllPoints()
+      icon:SetTexture(spellIcon(CC_ID) or 136170)
+      local label = slot:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+      label:SetPoint("TOP", slot, "BOTTOM", 0, -4)
+      label:SetTextColor(0.55, 0.85, 1)
+      label:SetText(CC_LABEL)
+      local ag = icon:CreateAnimationGroup()
+      ag:SetLooping("BOUNCE")
+      local a = ag:CreateAnimation("Alpha")
+      a:SetFromAlpha(1)
+      a:SetToAlpha(0.45)
+      a:SetDuration(0.5)
+      if slot.AddAuraShownAnimation then slot:AddAuraShownAnimation(ag) end -- Blizzard plays it while shown
+      -- countdown on the icon, if this client supports it
+      if slot.SetDurationText and C_DurationUtil and C_DurationUtil.CreateDurationTextBinding then
+        pcall(function()
+          local fs = slot:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+          fs:SetPoint("CENTER")
+          local binding = C_DurationUtil.CreateDurationTextBinding()
+          binding:SetFontString(fs)
+          slot:SetDurationText(fs, { binding = binding })
+        end)
+      end
+    end,
+  })
+  if not added then return end
+  pcall(c.SetUnit, c, "player")
+  pcall(c.SetEnabled, c, true)
+  c:Show()
+  ccContainer = c
+end
+
+-- When the game does let us read buffs, remember Clearcasting's real spell ID
+-- (in case Forever's differs), so the container knows it from next login.
+local function learnCCSpellID()
+  if not db or aurasSecret() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not a then return end
+    local name, id = plain(a.name), plain(a.spellId)
+    if name == CC_NAME and id and not CC_CONTAINER_IDS[id] then
+      db.ccSeenIDs = db.ccSeenIDs or {}
+      db.ccSeenIDs[id] = true
+      CC_CONTAINER_IDS[id] = true
+    end
+  end
+end
+
 local ccEvents = CreateFrame("Frame")
 ccEvents:RegisterUnitEvent("UNIT_AURA", "player")
 ccEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-ccEvents:SetScript("OnEvent", function() updateCC() end)
+ccEvents:SetScript("OnEvent", function()
+  learnCCSpellID()
+  updateCC()
+end)
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
@@ -537,6 +632,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
     db = ThornsNagDB
     placeButton()
     placeCC()
+    buildCCContainer()
+    updateCC()
     C_Timer.NewTicker(1, queueUpdate) -- catches range changes and Thorns running low
   elseif event == "PLAYER_REGEN_DISABLED" then
     -- this fires just before combat lockdown starts, so hiding is still allowed
@@ -581,6 +678,9 @@ local function status()
   local has, _, via = clearcasting()
   lines[#lines + 1] = "Clearcasting alert " .. ((db.ooc ~= false) and "on" or "off") .. ", sound " .. ((db.oocSound ~= false) and "on" or "off")
     .. ". Clearcasting right now: " .. ((has == true and "yes") or (has == false and "no") or "can't tell") .. " (" .. via .. ")."
+  lines[#lines + 1] = ccContainer and "Clearcasting icon: Blizzard aura container (shows in combat; sound only when buffs are readable)."
+    or (HAS_AURA_CONTAINERS and "Clearcasting icon: aura container failed to set up, using addon-only alert.")
+    or "Clearcasting icon: addon-only alert (no aura containers on this client)."
   for _, l in ipairs(lines) do say(l) end
 end
 
