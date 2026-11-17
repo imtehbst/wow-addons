@@ -593,6 +593,16 @@ local function buildCCContainer()
   ccContainer = c
 end
 
+-- tell the container about the IDs we know now (after learning a new one)
+local function refreshCCContainerFilter()
+  if not ccContainer then return end
+  local filters = { includeSpellIDs = CC_CONTAINER_IDS }
+  if ccContainer.SetAuraSlotCandidateFilters then
+    pcall(ccContainer.SetAuraSlotCandidateFilters, ccContainer, "clearcasting", filters)
+  end
+  pcall(ccContainer.SetUnit, ccContainer, "player") -- nudge it to re-check
+end
+
 -- When the game does let us read buffs, remember Clearcasting's real spell ID
 -- (in case Forever's differs), so the container knows it from next login.
 local function learnCCSpellID()
@@ -601,10 +611,13 @@ local function learnCCSpellID()
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
     if not ok or not a then return end
     local name, id = plain(a.name), plain(a.spellId)
-    if name == CC_NAME and id and not CC_CONTAINER_IDS[id] then
+    if (name == CC_NAME or name == "Clearcasting") and id and not CC_CONTAINER_IDS[id] then
       db.ccSeenIDs = db.ccSeenIDs or {}
       db.ccSeenIDs[id] = true
       CC_CONTAINER_IDS[id] = true
+      CC_IDS[id] = true
+      refreshCCContainerFilter()
+      print("|cff7fd34eThornsNag:|r learned Clearcasting's spell ID (" .. id .. "). If the icon doesn't show yet, /reload once.")
     end
   end
 end
@@ -703,13 +716,31 @@ SlashCmdList["THORNSNAG"] = function(msg)
       db.ccPoint = nil
       placeCC()
       say("Clearcasting icon moved back to its starting spot.")
+    elseif arg == "debug" then
+      say("In combat: " .. tostring(InCombatLockdown()) .. ". Buff data hidden: " .. tostring(aurasSecret()) .. ".")
+      local ids = {}
+      for id in pairs(CC_CONTAINER_IDS) do ids[#ids + 1] = tostring(id) end
+      say("Aura container: " .. (ccContainer and ("set up, shown=" .. tostring(ccContainer:IsShown())) or "not set up")
+        .. ". Watching spell IDs: " .. table.concat(ids, ", "))
+      say("Your buffs right now:")
+      local any = false
+      if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+          local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+          if not ok or not a then break end
+          any = true
+          print("   " .. show(a.name) .. "  (spell ID " .. show(a.spellId) .. ")")
+        end
+      end
+      if not any then print("   (none, or the game won't list them)") end
+      learnCCSpellID()
     elseif arg == "on" or arg == "off" then
       db.ooc = (arg == "on")
       say("Clearcasting alert " .. arg .. ".")
       updateCC()
     else
       say("Clearcasting alert is " .. ((db.ooc ~= false) and "ON" or "OFF") .. ", sound " .. ((db.oocSound ~= false) and "on" or "off") .. ".")
-      say("/thorns ooc on|off   /thorns ooc test   /thorns ooc move   /thorns ooc sound   /thorns ooc reset")
+      say("/thorns ooc on|off   /thorns ooc test   /thorns ooc move   /thorns ooc sound   /thorns ooc reset   /thorns ooc debug")
     end
     return
   elseif cmd == "tank" then
