@@ -2,13 +2,14 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## ThornsNag (v1.2)
+## ThornsNag (v1.3)
 
 Druid only. When you're in a group and the tank doesn't have Thorns (or has less than 30 seconds left), a Thorns button pops up with the tank's name and a sound plays once. Click the button to cast Thorns on them. It stays hidden in combat and while the tank is out of Thorns range. Where the game hides other players' buffs (dungeons), it goes by when you last cast Thorns on the tank.
 
 - The tank is whoever you set with `/thorns tank`, otherwise anyone with the Tank role, otherwise anyone in Bear Form, Defensive Stance or Righteous Fury with no role set.
 - `/thorns` shows who it thinks the tank is. `/thorns help` lists the other commands.
 - Shift-drag the button to move it.
+- **Omen of Clarity:** when Clearcasting procs, a pulsing icon with a countdown shows below the middle of the screen with a short ping, in combat too. `/thorns ooc` turns it on/off; `/thorns ooc test`, `move`, `sound` and `reset` do what they say.
 
 ## BagDump (v1.2)
 

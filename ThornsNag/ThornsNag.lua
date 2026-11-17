@@ -375,6 +375,153 @@ local function isGroupUnit(unit)
   return type(unit) == "string" and (unit == "player" or unit:find("^party%d") or unit:find("^raid%d")) and true or false
 end
 
+-------------------------------------------------------------------------------
+-- Omen of Clarity: a Clearcasting alert. This is a plain (not secure) frame,
+-- so unlike the Thorns button it can show during combat.
+-------------------------------------------------------------------------------
+
+local CC_ID = 16870
+local CC_NAME = spellName(CC_ID) or "Clearcasting"
+local CC_IDS, CC_NAMES = { [CC_ID] = true }, { [CC_NAME] = true }
+
+-- true, expirationTime / false / nil (can't tell), plus which check answered
+local function clearcasting()
+  local direct
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, CC_ID)
+    if ok and not issecret(a) then
+      if type(a) == "table" then return true, plain(a.expirationTime), "GetPlayerAuraBySpellID" end
+      direct = false
+    end
+  end
+  local has, exp = findBuff("player", CC_IDS, CC_NAMES)
+  if has then return true, exp, "buff scan" end
+  if has == false or direct == false then return false, nil, (direct == false) and "GetPlayerAuraBySpellID" or "buff scan" end
+  return nil, nil, "nothing could tell"
+end
+
+local cc = CreateFrame("Frame", "ThornsNagClearcasting", UIParent)
+cc:SetSize(56, 56)
+cc:SetFrameStrata("HIGH")
+cc:SetClampedToScreen(true)
+cc:SetMovable(true)
+cc:EnableMouse(false) -- clicks pass straight through it
+cc:Hide()
+
+local ccIcon = cc:CreateTexture(nil, "ARTWORK")
+ccIcon:SetAllPoints()
+ccIcon:SetTexture(spellIcon(CC_ID) or 136170)
+
+local ccLabel = cc:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+ccLabel:SetPoint("TOP", cc, "BOTTOM", 0, -4)
+ccLabel:SetTextColor(0.55, 0.85, 1)
+local CC_LABEL = CC_NAME:upper() .. "!"
+ccLabel:SetText(CC_LABEL)
+
+local ccTimer = cc:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+ccTimer:SetPoint("CENTER")
+
+local pulse = cc:CreateAnimationGroup()
+pulse:SetLooping("BOUNCE")
+local fade = pulse:CreateAnimation("Alpha")
+fade:SetFromAlpha(1)
+fade:SetToAlpha(0.45)
+fade:SetDuration(0.5)
+
+local ccActive, ccExpires, ccMoving = false, nil, false
+local updateCC -- defined below
+
+cc:SetScript("OnUpdate", function()
+  if not ccExpires then ccTimer:SetText("") return end
+  local left = ccExpires - GetTime()
+  ccTimer:SetText(left > 0 and tostring(math.ceil(left)) or "")
+  if left < -1 and not ccMoving then updateCC() end -- missed the removal somehow
+end)
+
+cc:RegisterForDrag("LeftButton")
+cc:SetScript("OnDragStart", function(self) if ccMoving then self:StartMoving() end end)
+cc:SetScript("OnDragStop", function(self)
+  self:StopMovingOrSizing()
+  local p, _, rp, x, y = self:GetPoint()
+  db.ccPoint = { p, rp, x, y }
+end)
+
+local function placeCC()
+  cc:ClearAllPoints()
+  local pt = db and db.ccPoint
+  if pt then cc:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+  else cc:SetPoint("CENTER", UIParent, "CENTER", 0, -140) end
+end
+
+local function showCC(expires, withSound)
+  ccExpires = expires
+  if not cc:IsShown() then
+    cc:Show()
+    pulse:Play()
+    if withSound and db.oocSound ~= false then
+      PlaySound((SOUNDKIT and (SOUNDKIT.MAP_PING or SOUNDKIT.RAID_WARNING)) or 8959)
+    end
+  end
+end
+
+local function hideCC()
+  pulse:Stop()
+  cc:Hide()
+  ccExpires = nil
+end
+
+updateCC = function()
+  if ccMoving then return end
+  if not db or db.ooc == false then
+    ccActive = false
+    hideCC()
+    return
+  end
+  local has, exp = clearcasting()
+  if has then
+    showCC((type(exp) == "number" and exp > 0) and exp or nil, not ccActive)
+    ccActive = true
+  elseif ccActive or cc:IsShown() then
+    ccActive = false
+    hideCC()
+  end
+end
+
+local function moveCC()
+  ccMoving = not ccMoving
+  if ccMoving then
+    cc:EnableMouse(true)
+    ccExpires = nil
+    ccLabel:SetText("Drag me, then /thorns ooc move")
+    cc:Show()
+    pulse:Stop()
+  else
+    cc:EnableMouse(false)
+    ccLabel:SetText(CC_LABEL)
+    hideCC()
+    ccActive = false
+    updateCC()
+  end
+  return ccMoving
+end
+
+local function testCC()
+  if ccMoving then return end
+  ccActive = true
+  showCC(GetTime() + 5, true)
+  C_Timer.After(5.2, function()
+    if ccMoving then return end
+    ccActive = false
+    hideCC()
+    updateCC() -- in case a real proc is up
+  end)
+end
+
+local ccEvents = CreateFrame("Frame")
+ccEvents:RegisterUnitEvent("UNIT_AURA", "player")
+ccEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+ccEvents:SetScript("OnEvent", function() updateCC() end)
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -389,6 +536,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ThornsNagDB = ThornsNagDB or {}
     db = ThornsNagDB
     placeButton()
+    placeCC()
     C_Timer.NewTicker(1, queueUpdate) -- catches range changes and Thorns running low
   elseif event == "PLAYER_REGEN_DISABLED" then
     -- this fires just before combat lockdown starts, so hiding is still allowed
@@ -430,6 +578,9 @@ local function status()
     lines[#lines + 1] = (#tanks > 0) and ("Tanks found: " .. table.concat(tanks, ", ")) or "No tank found in your group."
   end
   if aurasSecret() then lines[#lines + 1] = "Buff data is hidden from addons right now." end
+  local has, _, via = clearcasting()
+  lines[#lines + 1] = "Clearcasting alert " .. ((db.ooc ~= false) and "on" or "off") .. ", sound " .. ((db.oocSound ~= false) and "on" or "off")
+    .. ". Clearcasting right now: " .. ((has == true and "yes") or (has == false and "no") or "can't tell") .. " (" .. via .. ")."
   for _, l in ipairs(lines) do say(l) end
 end
 
@@ -437,8 +588,28 @@ SLASH_THORNSNAG1 = "/thorns"
 SLASH_THORNSNAG2 = "/thornsnag"
 SlashCmdList["THORNSNAG"] = function(msg)
   if not db then return end
-  local cmd = (msg or ""):lower():match("^%s*(%S*)")
-  if cmd == "tank" then
+  local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(%S*)")
+  if cmd == "ooc" or cmd == "cc" then
+    if arg == "sound" then
+      db.oocSound = (db.oocSound == false)
+      say("Clearcasting sound " .. (db.oocSound and "on" or "off") .. ".")
+    elseif arg == "move" then
+      if moveCC() then say("Drag the Clearcasting icon where you want it, then type /thorns ooc move again to lock it.")
+      else say("Clearcasting icon locked.") end
+    elseif arg == "test" then
+      testCC()
+      say("Showing the Clearcasting alert for 5 seconds.")
+    elseif arg == "reset" then
+      db.ccPoint = nil
+      placeCC()
+      say("Clearcasting icon moved back to its starting spot.")
+    else
+      db.ooc = (db.ooc == false)
+      say("Clearcasting alert " .. (db.ooc and "on" or "off") .. ".")
+      updateCC()
+    end
+    return
+  elseif cmd == "tank" then
     local name = UnitExists("target") and unitName("target") or nil
     if name then
       db.tank = name
@@ -476,6 +647,7 @@ SlashCmdList["THORNSNAG"] = function(msg)
   elseif cmd == "help" then
     say("/thorns - status   /thorns tank - set your target as the tank (no target: automatic)")
     say("/thorns sound - sound on/off   /thorns on|off - reminders   /thorns reset - move the button back")
+    say("/thorns ooc - Clearcasting alert on/off   /thorns ooc test|move|sound|reset")
     return
   else
     status()
