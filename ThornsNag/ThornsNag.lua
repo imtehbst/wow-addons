@@ -77,6 +77,16 @@ end
 -- nil                   : can't tell (buff data hidden or the lookup failed)
 local function findBuff(unit, ids, names)
   if aurasSecret() then return nil end
+  -- a unit too far away to be drawn has no buff data at all, which would look
+  -- like "no buffs": don't trust that
+  if not UnitIsUnit(unit, "player") and plain(UnitIsVisible(unit)) ~= true then return nil end
+  -- direct lookup by name first (catches the buff even if the scan misses it)
+  if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+    for n in pairs(names) do
+      local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, n, "HELPFUL")
+      if ok and type(a) == "table" and not issecret(a) then return true, plain(a.expirationTime) end
+    end
+  end
   local unknown = false
   for i = 1, 40 do
     local name, id, expires
@@ -243,7 +253,16 @@ casts:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
 end)
 
 -- "missing", "low" or nil, from your own casts only
+local seenUntil = {} -- tank name -> expirationTime of Thorns we last saw on them (any caster)
+
 local function fromOwnCasts(name)
+  local seen = name and seenUntil[name]
+  if seen then
+    local left = seen - GetTime()
+    if left >= REFRESH then return nil end
+    if left > 0 then return "low" end
+    seenUntil[name] = nil
+  end
   local t = name and lastCast[name]
   if not t then return "missing" end
   local left = THORNS_DURATION - (GetTime() - t)
@@ -254,12 +273,16 @@ end
 
 -- the first tank in the group who needs Thorns, plus "missing" / "low" /
 -- "guess" (buffs hidden, going by your own casts), or nil
-local function tankNeedingThorns()
+local missingSince = {} -- tank name -> GetTime() we first saw them without Thorns
+
+local function tankNeedingThornsNow()
   for _, unit in ipairs(groupUnits()) do
     local name = unitName(unit)
-    if name and plain(UnitIsDeadOrGhost(unit)) then lastCast[name] = nil end -- buffs drop on death
+    if name and plain(UnitIsDeadOrGhost(unit)) then lastCast[name] = nil; seenUntil[name] = nil end -- buffs drop on death
     if reachable(unit) and isTank(unit) then
       local has, expires = findBuff(unit, THORNS_IDS, THORNS_NAMES)
+      if has and name and expires and expires > 0 then seenUntil[name] = expires end
+      if has == false and name then seenUntil[name] = nil end
       if has == false then return unit, "missing" end
       if has and expires and expires > 0 and expires - GetTime() < REFRESH then return unit, "low" end
       if has == nil then
@@ -270,6 +293,25 @@ local function tankNeedingThorns()
     end
   end
   return nil
+end
+
+-- Same, but "missing" has to hold for a couple of seconds first: right after a
+-- loading screen, joining a group or the tank coming into view, their buffs
+-- can read as empty for a moment.
+local CONFIRM = 1.5
+local function tankNeedingThorns()
+  local unit, why = tankNeedingThornsNow()
+  local name = unit and unitName(unit)
+  if why ~= "missing" and why ~= "guess" then
+    wipe(missingSince)
+    return unit, why
+  end
+  if not name then return unit, why end
+  for n in pairs(missingSince) do if n ~= name then missingSince[n] = nil end end
+  local since = missingSince[name]
+  if not since then missingSince[name] = GetTime() return nil end
+  if GetTime() - since < CONFIRM then return nil end
+  return unit, why
 end
 
 -------------------------------------------------------------------------------
@@ -676,6 +718,7 @@ local function status()
       if isTank(unit) then
         local has = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         local state = (has == true and "has Thorns") or (has == false and "no Thorns") or "can't see their buffs"
+        if plain(UnitIsVisible(unit)) ~= true and not UnitIsUnit(unit, "player") then state = state .. " (too far to see)" end
         if has == nil then
           local t = lastCast[unitName(unit) or ""]
           state = state .. (t and string.format(", your Thorns cast %d min ago", math.floor((GetTime() - t) / 60)) or ", you haven't cast Thorns on them")
