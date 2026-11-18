@@ -2,7 +2,7 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## ThornsNag (v1.3)
+## ThornsNag (v1.4)
 
 Druid only. When you're in a group and the tank doesn't have Thorns (or has less than 30 seconds left), a Thorns button pops up with the tank's name and a sound plays once. Click the button to cast Thorns on them. It stays hidden in combat and while the tank is out of Thorns range. Where the game hides other players' buffs (dungeons), it goes by when you last cast Thorns on the tank.
 
