@@ -13,6 +13,15 @@ local function plain(v)
   return v
 end
 
+-- Forever can hide your own buffs from addons; then "missing" can't be trusted, so say nothing.
+local function aurasSecret()
+  if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+    local ok, v = pcall(C_Secrets.ShouldAurasBeSecret)
+    return ok and v == true
+  end
+  return false
+end
+
 local function itemCount()
   local f = (C_Item and C_Item.GetItemCount) or GetItemCount
   local ok, n = pcall(f, ITEM)
@@ -21,6 +30,7 @@ end
 
 -- true: buff up / false: missing / nil: can't tell
 local function hasBuff()
+  if aurasSecret() then return nil end
   local ok, aura
   if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
     ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", BUFF, "HELPFUL")

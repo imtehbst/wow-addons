@@ -61,6 +61,7 @@ local function groupUnits()
   if IsInRaid() then
     for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
   elseif IsInGroup() then
+    units[1] = "player" -- you can be the paladin tank too (raid units already include you)
     for i = 1, GetNumSubgroupMembers() do units[#units + 1] = "party" .. i end
   end
   return units
