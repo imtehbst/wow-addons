@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: RFNag
+## Notes: Warns you when the paladin tank in your group doesn't have Righteous Fury.
+## Version: 1.0
+## SavedVariablesPerCharacter: RFNagDB
+
+RFNag.lua

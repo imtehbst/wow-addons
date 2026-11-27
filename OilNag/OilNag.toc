@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: OilNag
+## Notes: In dungeons and raids, reminds you when your main-hand weapon has no oil, with a button that applies Lesser Mana Oil.
+## Version: 1.0
+## SavedVariablesPerCharacter: OilNagDB
+
+OilNag.lua

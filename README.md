@@ -11,6 +11,13 @@ Druid only. When you're in a group and the tank doesn't have Thorns (or has less
 - Shift-drag the button to move it.
 - **Omen of Clarity:** when Clearcasting procs, a pulsing icon with a countdown shows below the middle of the screen with a short ping, in combat too. `/thorns ooc` shows its status; `/thorns ooc on`, `off`, `test`, `move`, `sound` and `reset` do what they say. In combat the icon is shown by a Blizzard aura container, so the ping only plays when the game lets addons see your buffs.
 
+## AspectNag (v1.0)
+
+Hunter only. When you have no Aspect up at all, an Aspect of the Hawk button pops up a little below the middle of the screen and a sound plays once. Click it to cast Aspect of the Hawk. Any other Aspect counts as fine, so no reminder. It stays hidden in combat, while mounted, on a flight path or dead, and until you've learned Aspect of the Hawk.
+
+- `/aspectnag` (or `/anag`) shows its status; `/aspectnag on`, `off`, `sound` and `reset` do what they say.
+- Shift-drag the button to move it.
+
 ## BagDump (v1.2)
 
 Type `/bagdump` to open a window listing everything in your bags and your quest log, ready to copy and paste.
