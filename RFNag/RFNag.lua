@@ -132,9 +132,11 @@ warn:SetMovable(true)
 warn:SetClampedToScreen(true)
 warn:EnableMouse(true)
 warn:RegisterForDrag("LeftButton")
-warn:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+local dragging
+warn:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then dragging = true; self:StartMoving() end end)
 warn:SetScript("OnDragStop", function(self)
   self:StopMovingOrSizing()
+  C_Timer.After(0, function() dragging = nil end) -- the click that ends a drag isn't a whisper
   local p, _, rp, x, y = self:GetPoint()
   db.point = { p, rp, x, y }
 end)
@@ -142,10 +144,23 @@ warn:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:AddLine("RFNag")
   GameTooltip:AddLine("Your paladin tank doesn't have " .. RF_NAME .. ".", 1, 1, 1)
+  GameTooltip:AddLine("Click to whisper them a reminder.", 0.7, 1, 0.7)
   GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
   GameTooltip:Show()
 end)
 warn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+-- Click: whisper the tank. A hardware click, so Blizzard allows it; cooldown stops double-click spam.
+local whisperTo          -- "Name" or "Name-Realm" of the tank the box is warning about (nil in test / when it's you)
+local lastWhisper = 0
+local WHISPER_CD = 15
+warn:SetScript("OnMouseUp", function(_, button)
+  if button ~= "LeftButton" or dragging or IsShiftKeyDown() then return end
+  if not whisperTo then print("|cfff58cbaRFNag:|r No one to whisper (test box, or you're the tank).") return end
+  if GetTime() - lastWhisper < WHISPER_CD then return end
+  lastWhisper = GetTime()
+  SendChatMessage("Hey, your " .. RF_NAME .. " is off!", "WHISPER", nil, whisperTo)
+end)
 
 local function placeWarn()
   warn:ClearAllPoints()
@@ -227,6 +242,11 @@ local function update()
   pointContainer(tank)
   if has == nil and not (container and hideWorks) then warn:Hide(); return end -- can't tell and no fallback
   wtext:SetText(name .. ": no " .. RF_NAME .. "!")
+  if UnitIsUnit(tank, "player") then whisperTo = nil
+  else
+    local ok, full = pcall(GetUnitName, tank, true) -- adds -Realm for players from other realms
+    whisperTo = ok and plain(full) or unitName(tank)
+  end
   warn:Show()
   if has == false and alertedFor ~= name and db.sound ~= false then
     PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959)
@@ -289,6 +309,7 @@ SlashCmdList["RFNAG"] = function(msg)
       or "Tank cleared: going by paladin + Tank role again.")
   elseif cmd == "test" then
     wtext:SetText("Test: no " .. RF_NAME .. "!")
+    whisperTo = nil
     warn:Show()
     C_Timer.After(5, queueUpdate)
     say("Showing the warning for 5 seconds (shift-drag to move it).")
