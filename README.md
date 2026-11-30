@@ -18,13 +18,13 @@ Hunter only. When you have no Aspect up at all, an Aspect of the Hawk button pop
 - `/aspectnag` (or `/anag`) shows its status; `/aspectnag on`, `off`, `sound` and `reset` do what they say.
 - Shift-drag the button to move it.
 
-## MoonclothCD (v1.0)
+## MoonclothCD (v1.1)
 
-Tracks your Mooncloth cooldown (4 days on Forever) on every character. When a character makes Mooncloth, or logs in with it on cooldown, the end time is saved account-wide. A small window lists every character with the time left, or READY in green. At login it says in chat which characters are ready.
+Tracks profession cooldowns on every character: Mooncloth (4 days), the Salt Shaker (for Refined Deeprock Salt), Dedicated Study from the Legacy talents, and every alchemy transmute (each one gets its own line). When a character uses one, the end time is saved account-wide. A small window lists each character with their cooldowns and the time left, or READY in green. At login it says in chat what's ready.
 
 - `/mooncd` shows or hides the window. Drag it to move it; `/mooncd reset` puts it back in the middle.
 - `/mooncd forget <name>` removes a character from the list.
-- A character only shows up after its first Mooncloth (or login while on cooldown) with the addon installed.
+- A cooldown shows up after you use it once with the addon installed. The Salt Shaker and Mooncloth are also picked up at login if they are already on cooldown.
 
 ## BagDump (v1.2)
 

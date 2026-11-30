@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MoonclothCD
-## Notes: Tracks the Mooncloth cooldown on every character and shows them all in one small window. /mooncd
-## Version: 1.0
+## Notes: Tracks profession cooldowns (Mooncloth, Salt Shaker, Dedicated Study, transmutes) on every character in one small window. /mooncd
+## Version: 1.1
 ## SavedVariables: MoonclothCDDB
 
 MoonclothCD.lua
