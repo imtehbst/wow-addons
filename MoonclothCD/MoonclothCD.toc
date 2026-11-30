@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: MoonclothCD
+## Notes: Tracks the Mooncloth cooldown on every character and shows them all in one small window. /mooncd
+## Version: 1.0
+## SavedVariables: MoonclothCDDB
+
+MoonclothCD.lua
