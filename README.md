@@ -18,9 +18,9 @@ Hunter only. When you have no Aspect up at all, an Aspect of the Hawk button pop
 - `/aspectnag` (or `/anag`) shows its status; `/aspectnag on`, `off`, `sound` and `reset` do what they say.
 - Shift-drag the button to move it.
 
-## MoonclothCD
+## ProfessionCDTracker (was MoonclothCD)
 
-Moved to its own repo: https://github.com/imtehbst/MoonclothCD
+Moved to its own repo: https://github.com/imtehbst/ProfessionCDTracker
 
 ## BagDump (v1.2)
 
