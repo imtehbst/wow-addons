@@ -18,6 +18,17 @@ Hunter only. When you have no Aspect up at all, an Aspect of the Hawk button pop
 - `/aspectnag` (or `/anag`) shows its status; `/aspectnag on`, `off`, `sound` and `reset` do what they say.
 - Shift-drag the button to move it.
 
+## TrueshotNag (v1.0)
+
+Hunter only, and only once you've learned the Trueshot Aura talent. When Trueshot Aura isn't up, a Trueshot Aura button pops up left of AspectNag's spot and a sound plays once. Click it to cast. Hidden in combat, while mounted, on a flight path or dead.
+
+- `/trueshotnag` (or `/tsnag`) shows its status; `/tsnag on`, `off`, `sound` and `reset` do what they say.
+- Shift-drag the button to move it.
+
+## OilNag (v1.1)
+
+Druid only. In dungeons and raids, when your main-hand weapon has no oil (or other temporary enchant), a Lesser Mana Oil button pops up and a sound plays once. Click it to put the oil on. `/oilnag` shows its status.
+
 ## ProfessionCDTracker (was MoonclothCD)
 
 Moved to its own repo: https://github.com/imtehbst/ProfessionCDTracker

@@ -4,6 +4,9 @@
 -- Out of combat only: a secure (clickable) button can't be shown in combat.
 -- Same secure-button pattern as AspectNag / ThornsNag.
 
+local _, playerClass = UnitClass("player")
+if playerClass ~= "DRUID" then return end -- user: only the druid needs the oil reminder
+
 local OIL_ID = 20747 -- Lesser Mana Oil
 local MAIN_HAND = 16
 
