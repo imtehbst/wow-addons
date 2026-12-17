@@ -1,7 +1,0 @@
-## Interface: 16001
-## Title: AspectNag
-## Notes: Hunter only. Reminds you when you have no Aspect up, with a button that casts Aspect of the Hawk.
-## Version: 1.0
-## SavedVariablesPerCharacter: AspectNagDB
-
-AspectNag.lua
