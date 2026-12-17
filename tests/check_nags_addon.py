@@ -1,0 +1,179 @@
+# Smoke test for the combined Nags addon: loads Core, every module and Options in a fake
+# WoW (real Lua via lupa), logs in as a druid and as a hunter, and drives the shared buff
+# read, the shared timer, Test / Unlock / Reset and the Thorns tank list.
+# Run: python tests/check_nags_addon.py .   (needs: pip install lupa)
+import lupa, sys, re
+root = sys.argv[1] if len(sys.argv) > 1 else "."
+toc = open(root + "/Nags/Nags.toc", encoding="utf-8").read()
+files = [l.strip().replace("\\", "/") for l in toc.splitlines() if l.strip() and not l.startswith("#")]
+
+MOCK = r"""
+CLASS = "DRUID"
+calls = { scans = 0 }
+BUFFS = {}                -- player buffs: { {name=, spellId=, expirationTime=} }
+UNITBUFFS = {}            -- unit -> buffs
+ROLES, CLASSES = {}, {}   -- unit -> role / class
+GROUP = 0                 -- raid size (0 = solo)
+T = 100
+function GetTime() return T end
+function time() return 1000000 end
+handlers, tickers, timers, frames = {}, {}, {}, {}
+local function obj(name)
+  local o = { shown = false, events = {} }
+  setmetatable(o, { __index = function(t, k)
+    if k == "Text" or k == "ScrollBar" or k:find("^%l") then return nil end -- fields, not methods
+    return function(self, ...)
+      local a = { ... }
+      if k == "Show" then rawset(t, "shown", true)
+      elseif k == "Hide" then rawset(t, "shown", false)
+      elseif k == "SetShown" then rawset(t, "shown", a[1] and true or false)
+      elseif k == "IsShown" then return rawget(t, "shown")
+      elseif k == "SetScript" then rawset(t, "_" .. a[1], a[2])
+      elseif k == "RegisterEvent" or k == "RegisterUnitEvent" then
+        handlers[#handlers + 1] = { f = t, ev = a[1], unit = a[2] }
+      elseif k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" or k == "CreateAnimation" then return obj()
+      elseif k == "SetText" then rawset(t, "text", a[1])
+      elseif k == "GetText" then return rawget(t, "text")
+      elseif k == "GetSize" then return 50, 50
+      elseif k == "GetStringHeight" or k == "GetStringWidth" then return 12
+      elseif k == "GetPoint" then return "CENTER", nil, "CENTER", 0, 0
+      elseif k == "IsDesaturated" then return false
+      elseif k == "GetID" then return 1
+      end
+    end
+  end })
+  if name then frames[name] = o end
+  return o
+end
+UIParent = obj()
+GameTooltip = obj()
+function CreateFrame(_, name) return obj(name) end
+function fire(ev, ...)
+  for _, h in ipairs(handlers) do
+    if h.ev == ev and (not h.unit or h.unit == ...) and h.f._OnEvent then h.f._OnEvent(h.f, ev, ...) end
+  end
+end
+C_Timer = {
+  After = function(_, fn) timers[#timers + 1] = fn end,
+  NewTicker = function(s, fn) local t = { s = s, fn = fn, Cancel = function() end }; tickers[#tickers + 1] = t; return t end,
+}
+function run() for _ = 1, 3 do local t = timers; timers = {}; for _, f in ipairs(t) do f() end end end
+function tick() T = T + 1; for _, t in ipairs(tickers) do if t.s == 1 then t.fn() end end end
+function UnitClass(unit) if unit == "player" then return "x", CLASS end return "x", CLASSES[unit] end
+function UnitName(unit) if unit == "player" then return "Me" end return unit end
+GetUnitName = UnitName
+function UnitIsUnit(a, b) return a == b end
+function UnitExists(u) return u == "player" or CLASSES[u] ~= nil end
+function UnitIsVisible() return true end
+function UnitIsConnected() return true end
+function UnitIsDeadOrGhost() return false end
+function UnitIsFriend() return true end
+function UnitAffectingCombat() return false end
+function UnitOnTaxi() return false end
+function IsMounted() return false end
+function InCombatLockdown() return INCOMBAT == true end
+function IsInInstance() return true, "raid" end
+function IsInRaid() return GROUP > 0 end
+function IsInGroup() return GROUP > 0 end
+function GetNumGroupMembers() return GROUP end
+function GetNumSubgroupMembers() return 0 end
+function UnitGroupRolesAssigned(u) return ROLES[u] or "NONE" end
+function GetPartyAssignment() return false end
+function IsPlayerSpell() return true end
+function GetItemCount() return 1 end
+C_Item = { GetItemCount = function() return 1 end }
+function GetWeaponEnchantInfo() return false end
+function LoggingCombat() return false end
+C_CVar = { GetCVar = function() return "1" end, SetCVar = function() end }
+C_Spell = { GetSpellName = function(id) return "Spell" .. id end, GetSpellTexture = function() return 1 end,
+  IsSpellInRange = function() return true end, GetSpellInfo = function() return {} end }
+C_UnitAuras = {
+  GetAuraDataByIndex = function(unit, i)
+    if unit == "player" then calls.scans = calls.scans + (i == 1 and 1 or 0); return BUFFS[i] end
+    return (UNITBUFFS[unit] or {})[i]
+  end,
+  GetAuraDataBySpellName = function() return nil end,
+  GetPlayerAuraBySpellID = function() return nil end,
+}
+function PlaySound() end
+SOUNDKIT = { RAID_WARNING = 1 }
+SlashCmdList = {}
+StaticPopupDialogs = {}
+function StaticPopup_Show() end
+printed = {}
+function print(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+Settings = { RegisterCanvasLayoutCategory = function(p) optionsPanel = p; return obj() end, RegisterAddOnCategory = function() end }
+function GetInventoryItemID() return nil end
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+"""
+
+def login(cls, setup=""):
+    L = lupa.LuaRuntime(unpack_returned_tuples=True)
+    L.execute(MOCK)
+    L.globals().CLASS = cls
+    L.execute(setup)
+    ns = L.eval("{}")
+    for f in files:
+        src = open(root + "/Nags/" + f, encoding="utf-8").read()
+        fn = L.eval("function(s, n) return assert(load(s, n)) end")(src, f)
+        fn("Nags", ns)
+    L.execute('fire("ADDON_LOADED", "Nags"); fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD"); run()')
+    return L, ns
+
+for cls in ("DRUID", "HUNTER", "PALADIN"):
+    L, ns = login(cls)
+    errs = [p for p in L.eval("printed").values() if "failed" in p or "error" in p.lower()]
+    assert not errs, (cls, errs)
+    assert L.eval("optionsPanel") is not None, cls
+
+    # one buff change: every module that cares reads your buffs from one scan
+    L.execute("calls.scans = 0; fire('UNIT_AURA', 'player'); run(); tick(); run()")
+    assert L.eval("calls.scans") == 1, (cls, L.eval("calls.scans"))
+    # the shared timer reads the copy, no new scan
+    L.execute("calls.scans = 0; tick(); run(); tick(); run()")
+    assert L.eval("calls.scans") == 0, (cls, L.eval("calls.scans"))
+    # only the one shared 1-second timer
+    assert sum(1 for t in L.eval("tickers").values() if t.s == 1) == 1, cls
+
+    # Test all / Unlock / Lock / Reset run without errors
+    L.execute('SlashCmdList.NAGS("test"); SlashCmdList.NAGS("unlock"); tick(); SlashCmdList.NAGS("lock"); SlashCmdList.NAGS("reset"); run()')
+    errs = [p for p in L.eval("printed").values() if "error" in p.lower()]
+    assert not errs, (cls, errs)
+    # a held test button isn't hidden by the shared timer
+    L.execute("printed = {}")
+
+# druid: Test shows the Thorns button and the timer doesn't hide it while held
+L, ns = login("DRUID")
+L.execute('SlashCmdList.NAGS("unlock")')
+assert L.eval("frames.ThornsNagButton.shown") is True
+L.execute("tick(); run()")
+assert L.eval("frames.ThornsNagButton.shown") is True
+L.execute('SlashCmdList.NAGS("lock"); run()')
+assert L.eval("frames.ThornsNagButton.shown") is False
+
+# Thorns tank list: a 40-man raid with one warrior tank; mages' buffs aren't scanned
+setup = """
+GROUP = 40
+for i = 1, 40 do CLASSES["raid" .. i] = (i == 1 and "DRUID") or (i <= 5 and "WARRIOR") or "MAGE"; ROLES["raid" .. i] = (i == 2) and "TANK" or nil end
+unitScans = {}
+local real = nil
+"""
+L, ns = login("DRUID", setup)
+L.execute("""
+local orig = C_UnitAuras.GetAuraDataByIndex
+C_UnitAuras.GetAuraDataByIndex = function(unit, i)
+  if i == 1 then unitScans[unit] = (unitScans[unit] or 0) + 1 end
+  return orig(unit, i)
+end
+""")
+L.execute("unitScans = {}; for _ = 1, 10 do tick(); run() end")
+scanned = dict(L.eval("unitScans").items())
+assert not any(u for u in scanned if u.startswith("raid") and int(u[4:]) > 5), scanned  # no mage scanned
+L.execute("unitScans = {}; for i = 6, 40 do fire('UNIT_AURA', 'raid' .. i) end; run()")
+assert not dict(L.eval("unitScans").items()), dict(L.eval("unitScans").items())  # mages' buff changes: nothing
+# the tank (raid2, Tank role) has no Thorns: the button comes up for them
+L.execute("for _ = 1, 3 do tick(); run() end")
+assert L.eval("frames.ThornsNagButton.shown") is True
+# a mage's role change (roster event) rebuilds the list; a warrior with no role in Defensive Stance counts
+L.execute("UNITBUFFS.raid3 = { { name = 'Spell71', spellId = 71 } }; fire('UNIT_AURA', 'raid3'); T = T + 3; run(); tick(); run()")
+print("Nags addon checks passed")

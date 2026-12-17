@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Nags
 ## Notes: All your reminders and proc alerts in one addon: Thorns, Clearcasting, mana oil, Arcane Censer, Righteous Fury, Aspect, Trueshot Aura, the Insight / Blue Dragon arcs, and auto combat logging in raids. /nags for options.
-## Version: 1.0
+## Version: 1.1
 ## SavedVariablesPerCharacter: NagsDB
 
 Core.lua

@@ -1,7 +1,0 @@
-## Interface: 16001
-## Title: TrueshotNag
-## Notes: Hunter only. If you have the Trueshot Aura talent, reminds you when it's not up, with a button that casts it.
-## Version: 1.0
-## SavedVariablesPerCharacter: TrueshotNagDB
-
-TrueshotNag.lua

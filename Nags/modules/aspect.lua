@@ -55,39 +55,9 @@ NS.Register("aspect", {
     return false
   end
 
-  local function aurasSecret()
-    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
-      local ok, v = pcall(C_Secrets.ShouldAurasBeSecret)
-      return ok and v == true
-    end
-    return false
-  end
-
   -- true: an Aspect is up / false: none / nil: can't tell (buffs hidden)
   local function hasAspect()
-    if aurasSecret() then return nil end
-    local unknown = false
-    for i = 1, 40 do
-      local name, id
-      if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-        if not ok then return nil end
-        if not a then break end
-        name, id = a.name, a.spellId
-      elseif UnitBuff then
-        local ok, n, _, _, _, _, _, _, _, _, sid = pcall(UnitBuff, "player", i)
-        if not ok then return nil end
-        if not n then break end
-        name, id = n, sid
-      else
-        return nil
-      end
-      name, id = plain(name), plain(id)
-      if isAspect(name, id) then return true end
-      if not name and not id then unknown = true end
-    end
-    if unknown then return nil end
-    return false
+    return (NS.findPlayerBuff(isAspect))
   end
 
   local function knowsHawk()
@@ -150,7 +120,7 @@ NS.Register("aspect", {
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("AspectNag")
+    GameTooltip:AddLine("Nags: Aspect")
     GameTooltip:AddLine("Click to cast " .. HAWK .. ".", 1, 1, 1)
     GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
     GameTooltip:Show()
@@ -174,6 +144,7 @@ NS.Register("aspect", {
   local CONFIRM = 1.5
 
   local function update()
+    if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
     local need = ctx.Allowed() and not quietNow() and knowsHawk() and hasAspect() == false
     if need then
@@ -207,7 +178,7 @@ NS.Register("aspect", {
   events:RegisterEvent("PLAYER_REGEN_ENABLED")
   events:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
   events:RegisterEvent("SPELLS_CHANGED")
-  events:RegisterUnitEvent("UNIT_AURA", "player")
+  NS.OnPlayerAura(queueUpdate) -- your buffs changed (Core reads them once for every module)
   events:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_REGEN_DISABLED" then
       -- the in-combat stand-in hides the button (or swaps in its plain copy)
@@ -220,7 +191,7 @@ NS.Register("aspect", {
   -- /aspectnag
   -------------------------------------------------------------------------------
 
-  local function say(msg) print("|cffabd473AspectNag:|r " .. msg) end
+  local say = NS.sayer("Aspect")
 
   SLASH_ASPECTNAG1 = "/aspectnag"
   SLASH_ASPECTNAG2 = "/anag"
@@ -247,7 +218,16 @@ NS.Register("aspect", {
   end
 
   placeButton()
-  C_Timer.NewTicker(1, queueUpdate) -- also finishes the CONFIRM wait
+
+  -- options page: Sound box, Test, Unlock (shift-drag while shown), Reset position
+  ctx.soundKey = "sound"
+  ctx.Test = function() return NS.HoldButton(ctx, btn, label, "Aspect (test)", 5, queueUpdate) end
+  ctx.Unlock = function(on)
+    if on then NS.HoldButton(ctx, btn, label, "Aspect (test)", nil, queueUpdate)
+    elseif ctx.release then ctx.release() end
+  end
+  ctx.Reset = function() db.point = nil; placeButton() end
+  NS.Every(ctx, function() if not pending then update() end end) -- Core's shared 1 s timer; also finishes the CONFIRM wait
   ctx.OnChange(queueUpdate)
 
 end)

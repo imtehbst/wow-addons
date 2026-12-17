@@ -150,7 +150,7 @@ NS.Register("rf", {
   end)
   warn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("RFNag")
+    GameTooltip:AddLine("Nags: Righteous Fury")
     GameTooltip:AddLine("Your paladin tank doesn't have " .. RF_NAME .. ".", 1, 1, 1)
     GameTooltip:AddLine("Click to whisper them a reminder.", 0.7, 1, 0.7)
     GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
@@ -164,13 +164,13 @@ NS.Register("rf", {
   local WHISPER_CD = 15
   warn:SetScript("OnMouseUp", function(_, button)
     if button ~= "LeftButton" or dragging or IsShiftKeyDown() then return end
-    if not whisperTo then print("|cfff58cbaRFNag:|r No one to whisper (test box, or you're the tank).") return end
+    if not whisperTo then print("|cff66c8ffNags|r |cffffd100Righteous Fury:|r No one to whisper (test box, or you're the tank).") return end
     if GetTime() - lastWhisper < WHISPER_CD then return end
     lastWhisper = GetTime()
     -- the modern client keeps chat in C_ChatInfo; it can also refuse addon chat in instance combat, so don't throw
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     local ok = send and pcall(send, "Hey, your " .. RF_NAME .. " is off!", "WHISPER", nil, whisperTo)
-    if not ok then print("|cfff58cbaRFNag:|r Couldn't whisper " .. whisperTo .. " right now (the game blocked it, try out of combat).") end
+    if not ok then print("|cff66c8ffNags|r |cffffd100Righteous Fury:|r Couldn't whisper " .. whisperTo .. " right now (the game blocked it, try out of combat).") end
   end)
 
   local function placeWarn()
@@ -234,9 +234,13 @@ NS.Register("rf", {
   local missingSince
   local CONFIRM = 2 -- the "missing" reading must hold a moment (loading screens, joining)
 
+  local lastTank -- the tank unit from the last check; only their buff changes matter
+
   local function update()
+    if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db then return end
     local tank = ctx.Allowed() and findTank() or nil
+    lastTank = tank
     if not tank or not alive(tank) or plain(UnitIsVisible(tank)) == false then
       warn:Hide(); missingSince = nil
       if not tank then alertedFor = nil end
@@ -279,7 +283,8 @@ NS.Register("rf", {
   events:RegisterEvent("UNIT_AURA")
   events:SetScript("OnEvent", function(_, event, arg1)
     do
-      if event == "UNIT_AURA" and type(arg1) == "string" and arg1 ~= "player" and not arg1:match("^party") and not arg1:match("^raid") then return end
+      -- only the paladin tank's buffs matter (the shared 1 s check covers the rest)
+      if event == "UNIT_AURA" and (not lastTank or arg1 ~= lastTank) then return end
       containerUnit = (event == "GROUP_ROSTER_UPDATE") and nil or containerUnit -- unit tokens shift on roster changes
       queueUpdate()
     end
@@ -289,7 +294,7 @@ NS.Register("rf", {
   -- /rfnag
   -------------------------------------------------------------------------------
 
-  local function say(msg) print("|cfff58cbaRFNag:|r " .. msg) end
+  local say = NS.sayer("Righteous Fury")
 
   SLASH_RFNAG1 = "/rfnag"
   SlashCmdList["RFNAG"] = function(msg)
@@ -332,8 +337,20 @@ NS.Register("rf", {
   end
 
   placeWarn()
+
+  -- options page: Sound box, Test, Unlock (shift-drag while shown), Reset position
+  ctx.soundKey = "sound"
+  local function hold(seconds)
+    whisperTo = nil
+    return NS.HoldButton(ctx, warn, wtext, "Test: no " .. RF_NAME .. "!", seconds, queueUpdate)
+  end
+  ctx.Test = function() return hold(5) end
+  ctx.Unlock = function(on)
+    if on then hold(nil) elseif ctx.release then ctx.release() end
+  end
+  ctx.Reset = function() db.point = nil; placeWarn() end
   buildContainer()
-  C_Timer.NewTicker(1, queueUpdate)
+  NS.Every(ctx, function() if not pending then update() end end) -- Core's shared 1 s timer; only while it is on here
   ctx.OnChange(queueUpdate)
 
 end)

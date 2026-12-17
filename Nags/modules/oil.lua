@@ -93,7 +93,7 @@ NS.Register("oil", {
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("OilNag")
+    GameTooltip:AddLine("Nags: Oil")
     GameTooltip:AddLine("Click to put " .. oilName() .. " on your main hand.", 1, 1, 1)
     GameTooltip:AddLine("In bags: " .. oilCount(), 1, 1, 1)
     GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
@@ -118,6 +118,7 @@ NS.Register("oil", {
   local CONFIRM = 1.5
 
   local function update()
+    if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
     local need = ctx.Allowed() and not quietNow() and hasWeaponEnchant() == false
     if need then
@@ -167,7 +168,7 @@ NS.Register("oil", {
   -- /oilnag
   -------------------------------------------------------------------------------
 
-  local function say(msg) print("|cff69ccf0OilNag:|r " .. msg) end
+  local say = NS.sayer("Oil")
 
   SLASH_OILNAG1 = "/oilnag"
   SlashCmdList["OILNAG"] = function(msg)
@@ -195,7 +196,16 @@ NS.Register("oil", {
   end
 
   placeButton()
-  C_Timer.NewTicker(1, queueUpdate) -- oil wearing off fires no event; also finishes the CONFIRM wait
+
+  -- options page: Sound box, Test, Unlock (shift-drag while shown), Reset position
+  ctx.soundKey = "sound"
+  ctx.Test = function() return NS.HoldButton(ctx, btn, label, "Oil (test)", 5, queueUpdate) end
+  ctx.Unlock = function(on)
+    if on then NS.HoldButton(ctx, btn, label, "Oil (test)", nil, queueUpdate)
+    elseif ctx.release then ctx.release() end
+  end
+  ctx.Reset = function() db.point = nil; placeButton() end
+  NS.Every(ctx, function() if not pending then update() end end) -- Core's shared 1 s timer; oil wearing off fires no event; also finishes the CONFIRM wait
   ctx.OnChange(queueUpdate)
 
 end)

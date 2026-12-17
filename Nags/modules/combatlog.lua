@@ -14,7 +14,7 @@ NS.Register("combatlog", {
   note = "works in and out of combat",
 }, function(ctx)
   local db = ctx.db
-  local say = function(msg) print("|cff66c8ffNags:|r " .. msg) end
+  local say = NS.say
 
   local function isLogging()
     local ok, on = pcall(LoggingCombat)

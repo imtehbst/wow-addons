@@ -2,32 +2,19 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## ThornsNag (v1.4)
+## Nags (v1.1)
 
-Druid only. When you're in a group and the tank doesn't have Thorns (or has less than 30 seconds left), a Thorns button pops up with the tank's name and a sound plays once. Click the button to cast Thorns on them. It stays hidden in combat and while the tank is out of Thorns range. Where the game hides other players' buffs (dungeons), it goes by when you last cast Thorns on the tank.
+All the reminders and proc alerts in one addon (it replaced ThornsNag, AspectNag, TrueshotNag, OilNag, CenserNag, RFNag and ProcPing; their code is in this repo's history). Only the parts for your class run:
 
-- The tank is whoever you set with `/thorns tank`, otherwise anyone with the Tank role, otherwise anyone in Bear Form, Defensive Stance or Righteous Fury with no role set.
-- `/thorns` shows who it thinks the tank is. `/thorns help` lists the other commands.
-- Shift-drag the button to move it.
-- **Omen of Clarity:** when Clearcasting procs, a pulsing icon with a countdown shows below the middle of the screen with a short ping, in combat too. `/thorns ooc` shows its status; `/thorns ooc on`, `off`, `test`, `move`, `sound` and `reset` do what they say. In combat the icon is shown by a Blizzard aura container, so the ping only plays when the game lets addons see your buffs.
+- **Druid:** Thorns on the tank (click to cast), Clearcasting alert, mana oil, Arcane Censer, Insight / Blue Dragon arcs.
+- **Hunter:** Aspect of the Hawk and Trueshot Aura reminders.
+- **Any class:** Righteous Fury on a paladin tank, auto combat logging in raids.
 
-## AspectNag (v1.0)
+`/nags` opens the options page (Esc > Options > AddOns > Nags): each part has On, Raid / Dungeon / Open world, In combat, and Sound. The **Test all**, **Unlock all** and **Reset positions** buttons there (or `/nags test`, `/nags unlock`, `/nags lock`, `/nags reset`) show every alert, let you shift-drag the buttons and drag the arcs, and put them back. `/nags status` says what's running here. The old slash commands (`/thorns`, `/procping`, `/rfnag`...) still work.
 
-Hunter only. When you have no Aspect up at all, an Aspect of the Hawk button pops up a little below the middle of the screen and a sound plays once. Click it to cast Aspect of the Hawk. Any other Aspect counts as fine, so no reminder. It stays hidden in combat, while mounted, on a flight path or dead, and until you've learned Aspect of the Hawk.
+It keeps the game's work small: your buffs are read once per change and shared by every part, there is one 1-second timer for the whole addon that skips parts that are off here, and Thorns keeps a tank list instead of checking the whole raid every second.
 
-- `/aspectnag` (or `/anag`) shows its status; `/aspectnag on`, `off`, `sound` and `reset` do what they say.
-- Shift-drag the button to move it.
-
-## TrueshotNag (v1.0)
-
-Hunter only, and only once you've learned the Trueshot Aura talent. When Trueshot Aura isn't up, a Trueshot Aura button pops up left of AspectNag's spot and a sound plays once. Click it to cast. Hidden in combat, while mounted, on a flight path or dead.
-
-- `/trueshotnag` (or `/tsnag`) shows its status; `/tsnag on`, `off`, `sound` and `reset` do what they say.
-- Shift-drag the button to move it.
-
-## OilNag (v1.1)
-
-Druid only. In dungeons and raids, when your main-hand weapon has no oil (or other temporary enchant), a Lesser Mana Oil button pops up and a sound plays once. Click it to put the oil on. `/oilnag` shows its status.
+Install: copy the `Nags` folder into `Interface/AddOns`. Self-check: `python tests/check_nags_addon.py .` (needs `pip install lupa`).
 
 ## ProfessionCDTracker (was MoonclothCD)
 

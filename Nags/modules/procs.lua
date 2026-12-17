@@ -58,7 +58,7 @@ NS.Register("procs", {
     return false
   end
 
-  local function say(msg) print("|cff66c8ffProcPing:|r " .. msg) end
+  local say = NS.sayer("Procs")
 
   local db = ctx.db
 
@@ -121,22 +121,9 @@ NS.Register("procs", {
         if ok and type(a) == "table" and not issecret(a) then return true, plain(a.expirationTime) end
       end
     end
-    local unknown = false
-    for i = 1, 40 do
-      local name, id, expires
-      if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-        if not ok then return nil end
-        if not a then break end
-        name, id, expires = plain(a.name), plain(a.spellId), plain(a.expirationTime)
-      else
-        return nil
-      end
-      if (id and p.idSet[id]) or (name and p.nameSet[name]) then return true, expires end
-      if not name and not id then unknown = true end
-    end
-    if unknown then return nil end
-    return false
+    -- Core's shared read of your buffs (one scan per change for every module)
+    local has, expires = NS.hasPlayerBuff(p.idSet, p.nameSet)
+    return has, expires
   end
 
   -------------------------------------------------------------------------------
@@ -361,11 +348,11 @@ NS.Register("procs", {
   -- When buffs are readable, remember each proc's real spell ID so the container
   -- can catch it in combat from now on.
   local function learnIDs()
-    if not db or aurasSecret() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
-    for i = 1, 40 do
-      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-      if not ok or not a then return end
-      local name, id = plain(a.name), plain(a.spellId)
+    if not db then return end
+    local c = NS.playerAuras()
+    if c.hidden then return end
+    for _, a in ipairs(c.list) do
+      local name, id = a.name, a.id
       if name and id then
         for _, p in ipairs(PROCS) do
           if p.nameSet[name] and not p.idSet[id] then
@@ -459,11 +446,12 @@ NS.Register("procs", {
   local events = CreateFrame("Frame")
   events:RegisterEvent("PLAYER_ENTERING_WORLD")
   events:RegisterEvent("PLAYER_REGEN_ENABLED")
-  events:RegisterUnitEvent("UNIT_AURA", "player")
-  events:SetScript("OnEvent", function(_, event, arg1)
+  local function onChange()
     learnIDs()
     update()
-  end)
+  end
+  events:SetScript("OnEvent", onChange)
+  NS.OnPlayerAura(onChange) -- your buffs changed (Core reads them once for every module)
 
   -------------------------------------------------------------------------------
   -- /procping
@@ -555,5 +543,14 @@ NS.Register("procs", {
   end
   update()
   ctx.OnChange(update)
+
+  -- options page: Sound box, Test, Unlock (drag / mouse-wheel size), Reset position and size
+  ctx.soundKey = "sound"
+  ctx.Test = test
+  ctx.Unlock = function(on) if (on and true or false) ~= (moving and true or false) then setMoving(on) end end
+  ctx.Reset = function()
+    db.points, db.scale = nil, nil
+    for _, p in ipairs(PROCS) do placeFrame(p) applyScale(p) end
+  end
 
 end)

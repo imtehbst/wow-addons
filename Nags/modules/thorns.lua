@@ -103,6 +103,11 @@ NS.Register("thorns", {
         if ok and type(a) == "table" and not issecret(a) then return true, plain(a.expirationTime) end
       end
     end
+    -- your own buffs: Core's shared read (one scan per change for every module)
+    if UnitIsUnit(unit, "player") then
+      local has, expires = NS.hasPlayerBuff(ids, names)
+      return has, expires
+    end
     local unknown = false
     for i = 1, 40 do
       local name, id, expires
@@ -142,6 +147,27 @@ NS.Register("thorns", {
     return units
   end
 
+  local TANKY = { WARRIOR = true, DRUID = true, PALADIN = true }
+
+  local function unitClass(unit)
+    local ok, _, class = pcall(UnitClass, unit)
+    return ok and plain(class) or nil
+  end
+
+  -- a role picked in the group finder / raid frames (any of them)
+  local function hasRole(unit)
+    if GetPartyAssignment then
+      local ok, mt = pcall(GetPartyAssignment, "MAINTANK", unit)
+      if ok and plain(mt) then return true end
+    end
+    if UnitGroupRolesAssigned then
+      local ok, role = pcall(UnitGroupRolesAssigned, unit)
+      role = ok and plain(role) or nil
+      if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return true end
+    end
+    return false
+  end
+
   local function isTank(unit)
     local name = unitName(unit)
     if db.tank and name == db.tank then return true end
@@ -156,7 +182,35 @@ NS.Register("thorns", {
       if role == "TANK" then return true end
       if role == "HEALER" or role == "DAMAGER" then return false end
     end
+    -- no role: only a class that can tank is worth a look at its form / stance
+    if not TANKY[unitClass(unit) or ""] then return false end
     return findBuff(unit, TANK_IDS, TANK_NAMES) == true
+  end
+
+  -- The tank list, kept between checks instead of going through the whole raid
+  -- every second. Rebuilt when the group, roles or Main Tank change, or (at most
+  -- every 2 s) when a warrior, druid or paladin with no role changes form or
+  -- stance, or couldn't be seen last time.
+  local tankList, watch, druidElse, formsChanged, builtAt = nil, {}, false, false, 0
+
+  local function rebuildTanks()
+    tankList, watch, druidElse, formsChanged = {}, {}, false, false
+    for _, unit in ipairs(groupUnits()) do
+      local class = unitClass(unit)
+      local me = UnitIsUnit(unit, "player")
+      if class == "DRUID" and not me then druidElse = true end
+      if isTank(unit) then tankList[#tankList + 1] = unit end
+      if TANKY[class or ""] and not hasRole(unit) then
+        watch[unit] = true -- their buffs decide: look again when they change
+        if not me and plain(UnitIsVisible(unit)) ~= true then formsChanged = true end -- too far to tell yet
+      end
+    end
+    builtAt = GetTime()
+  end
+
+  local function tanks()
+    if not tankList or (formsChanged and GetTime() - builtAt >= 2) then rebuildTanks() end
+    return tankList
   end
 
   local function reachable(unit)
@@ -272,7 +326,7 @@ NS.Register("thorns", {
   casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
   casts:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
     if db.castDebug then
-      print("|cff7fd34eThornsNag cast:|r " .. event .. "  " .. show(a2) .. "  " .. show(a3) .. "  " .. show(a4))
+      print("|cff66c8ffNags|r |cffffd100Thorns cast:|r " .. event .. "  " .. show(a2) .. "  " .. show(a3) .. "  " .. show(a4))
     end
     if event == "UNIT_SPELLCAST_SENT" then
       -- (unit, targetName, castGUID, spellID)
@@ -296,7 +350,7 @@ NS.Register("thorns", {
       local target = pending.target
       pending = nil
       if not remember(target) and db.castDebug then
-        print("|cff7fd34eThornsNag cast:|r Thorns went off but the game hid who it was on.")
+        print("|cff66c8ffNags|r |cffffd100Thorns cast:|r Thorns went off but the game hid who it was on.")
       end
     end
   end)
@@ -325,20 +379,15 @@ NS.Register("thorns", {
   local missingSince = {} -- tank name -> GetTime() we first saw them without Thorns
 
   local function otherDruid()
-    for _, unit in ipairs(groupUnits()) do
-      if not UnitIsUnit(unit, "player") then
-        local ok, _, class = pcall(UnitClass, unit)
-        if ok and plain(class) == "DRUID" then return true end
-      end
-    end
-    return false
+    tanks()
+    return druidElse
   end
 
   local function tankNeedingThornsNow()
-    for _, unit in ipairs(groupUnits()) do
+    for _, unit in ipairs(tanks()) do
       local name = unitName(unit)
       if name and plain(UnitIsDeadOrGhost(unit)) then lastCast[name] = nil; seenUntil[name] = nil end -- buffs drop on death
-      if reachable(unit) and isTank(unit) then
+      if reachable(unit) then
         local has, expires = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         if has and name and expires and expires > 0 then seenUntil[name] = expires end
         if has == false and name then seenUntil[name] = nil end
@@ -412,7 +461,7 @@ NS.Register("thorns", {
 
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("ThornsNag")
+    GameTooltip:AddLine("Nags: Thorns")
     GameTooltip:AddLine("Click to cast " .. THORNS .. " on the tank.", 1, 1, 1)
     GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
     GameTooltip:Show()
@@ -434,6 +483,7 @@ NS.Register("thorns", {
   local alertedFor -- tank we already played the sound for
 
   local function update()
+    if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
     local unit, why
     if ctx.Allowed() then unit, why = tankNeedingThorns() end
@@ -475,8 +525,9 @@ NS.Register("thorns", {
     end)
   end
 
-  local function isGroupUnit(unit)
-    return type(unit) == "string" and (unit == "player" or unit:find("^party%d") or unit:find("^raid%d")) and true or false
+  local function isListed(unit)
+    for _, u in ipairs(tankList or {}) do if u == unit then return true end end
+    return false
   end
 
   -------------------------------------------------------------------------------
@@ -710,29 +761,30 @@ NS.Register("thorns", {
   -- When the game does let us read buffs, remember Clearcasting's real spell ID
   -- (in case Forever's differs), so the container knows it from next login.
   local function learnCCSpellID()
-    if not db or aurasSecret() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
-    for i = 1, 40 do
-      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-      if not ok or not a then return end
-      local name, id = plain(a.name), plain(a.spellId)
+    if not db then return end
+    local c = NS.playerAuras()
+    if c.hidden then return end
+    for _, a in ipairs(c.list) do
+      local name, id = a.name, a.id
       if (name == CC_NAME or name == "Clearcasting") and id and not CC_CONTAINER_IDS[id] then
         db.ccSeenIDs = db.ccSeenIDs or {}
         db.ccSeenIDs[id] = true
         CC_CONTAINER_IDS[id] = true
         CC_IDS[id] = true
         refreshCCContainerFilter()
-        print("|cff7fd34eThornsNag:|r learned Clearcasting's spell ID (" .. id .. "). If the icon doesn't show yet, /reload once.")
+        print("|cff66c8ffNags|r |cffffd100Thorns:|r learned Clearcasting's spell ID (" .. id .. "). If the icon doesn't show yet, /reload once.")
       end
     end
   end
 
   local ccEvents = CreateFrame("Frame")
-  ccEvents:RegisterUnitEvent("UNIT_AURA", "player")
   ccEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-  ccEvents:SetScript("OnEvent", function()
+  local function ccChanged()
     learnCCSpellID()
     updateCC()
-  end)
+  end
+  ccEvents:SetScript("OnEvent", ccChanged)
+  NS.OnPlayerAura(ccChanged) -- your buffs changed (Core reads them once for every module)
 
   local events = CreateFrame("Frame")
   events:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -745,8 +797,12 @@ NS.Register("thorns", {
     if event == "PLAYER_REGEN_DISABLED" then
       -- the in-combat stand-in hides the button (or swaps in its plain copy)
     elseif event == "UNIT_AURA" then
-      if isGroupUnit(arg1) then queueUpdate() end
+      -- only the tanks' buffs matter, and the forms of anyone who might be tanking
+      if watch[arg1] then formsChanged = true end
+      if watch[arg1] or (tankList and isListed(arg1)) then queueUpdate() end
     else
+      -- group, roles or zone changed: work the tanks out again
+      if event ~= "PLAYER_REGEN_ENABLED" then tankList = nil end
       queueUpdate()
     end
   end)
@@ -755,7 +811,7 @@ NS.Register("thorns", {
   -- /thorns
   -------------------------------------------------------------------------------
 
-  local function say(msg) print("|cff7fd34eThornsNag:|r " .. msg) end
+  local say = NS.sayer("Thorns")
 
   local function status()
     local lines = {}
@@ -838,6 +894,7 @@ NS.Register("thorns", {
       end
       return
     elseif cmd == "tank" then
+      tankList = nil
       local name = UnitExists("target") and unitName("target") or nil
       if name then
         db.tank = name
@@ -894,11 +951,26 @@ NS.Register("thorns", {
   db.oocMoved = true
 
   placeButton()
+
+  -- options page: Sound box, Test, Unlock (shift-drag while shown), Reset position
+  ctx.soundKey = "sound"
+  ctx.Test = function() return NS.HoldButton(ctx, btn, label, THORNS .. " (test)", 5, queueUpdate) end
+  ctx.Unlock = function(on)
+    if on then NS.HoldButton(ctx, btn, label, THORNS .. " (test)", nil, queueUpdate)
+    elseif ctx.release then ctx.release() end
+  end
+  ctx.Reset = function() db.point = nil; placeButton() end
   placeCC()
   buildCCContainer()
   updateCC()
-  C_Timer.NewTicker(1, queueUpdate) -- catches range changes and Thorns running low
+  NS.Every(ctx, function() if not pending then update() end end) -- Core's shared 1 s timer; catches range changes and Thorns running low
   ctx.OnChange(queueUpdate)
   ccCtx.OnChange(updateCC)
+
+  -- options page, Clearcasting row: Sound box, Test, Unlock (drag), Reset position
+  ccCtx.soundKey = "oocSound"
+  ccCtx.Test = testCC
+  ccCtx.Unlock = function(on) if (on and true or false) ~= ccMoving then moveCC() end end
+  ccCtx.Reset = function() db.ccPoint = nil; placeCC() end
 
 end)

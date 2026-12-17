@@ -42,10 +42,32 @@ function NS.BuildOptions()
   sub:SetPoint("RIGHT", panel, "RIGHT", -16, 0)
   sub:SetJustifyH("LEFT")
   sub:SetText("Reminders and proc alerts in one addon. Only the parts for your class are listed. "
-    .. "Each one's old slash command (/thorns, /procping, /rfnag...) still works for moving, testing and sound.")
+    .. "Use the buttons to see every alert, move them (Unlock, then shift-drag the buttons or drag the arcs) "
+    .. "or put them back. The old slash commands (/thorns, /procping, /rfnag...) still work.")
+
+  -- Test all / Unlock all / Reset positions
+  local unlockBtn
+  local x = 0
+  for _, b in ipairs({
+    { "Test all", function() NS.TestAll() end },
+    { "Unlock all", function()
+      NS.SetUnlocked(not NS.unlocked)
+      unlockBtn:SetText(NS.unlocked and "Lock all" or "Unlock all")
+    end },
+    { "Reset positions", function() NS.ResetAll() end },
+  }) do
+    local w = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    w:SetSize(130, 22)
+    w:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", x, -10)
+    w:SetText(b[1])
+    w:SetScript("OnClick", b[2])
+    if b[1] == "Unlock all" then unlockBtn = w end
+    x = x + 136
+  end
+  NS.unlockButton = unlockBtn
 
   local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -12)
+  scroll:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -42)
   scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -30, 12)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(600, 10)
@@ -91,26 +113,32 @@ function NS.BuildOptions()
       function(v) s.enabled = v; changed() end)
     for i, z in ipairs(ZONES) do
       local key = z[1]
-      boxes[#boxes + 1] = check(content, 60 + (i - 1) * 90, by, z[2],
+      boxes[#boxes + 1] = check(content, 55 + (i - 1) * 75, by, z[2],
         function() return s.where[key] end,
         function(v) s.where[key] = v or nil; changed() end)
     end
     if info.combat then
-      boxes[#boxes + 1] = check(content, 340, by, "In combat",
+      boxes[#boxes + 1] = check(content, 290, by, "In combat",
         function() return s.inCombat ~= false end,
         function(v) s.inCombat = v; changed() end)
-      boxes[#boxes + 1] = check(content, 440, by, "Out of combat",
+      boxes[#boxes + 1] = check(content, 380, by, "Out of combat",
         function() return s.outCombat ~= false end,
         function(v) s.outCombat = v; changed() end)
     elseif info.standIn then
       -- click-to-cast reminder: in combat it shows as a plain (not clickable) copy
-      boxes[#boxes + 1] = check(content, 340, by, "In combat (not clickable)",
+      boxes[#boxes + 1] = check(content, 290, by, "In combat (not clickable)",
         function() return s.combatShow == true end,
         function(v) s.combatShow = v or nil; changed() end)
     else
       local note = content:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-      note:SetPoint("TOPLEFT", 345, by - 6)
+      note:SetPoint("TOPLEFT", 295, by - 6)
       note:SetText(info.note or "out of combat only (click-to-cast button)")
+    end
+    if ctx.soundKey then
+      local key = ctx.soundKey
+      boxes[#boxes + 1] = check(content, 490, by, "Sound",
+        function() return ctx.db[key] ~= false end,
+        function(v) ctx.db[key] = v; changed() end)
     end
     y = by - 34
   end
@@ -124,7 +152,9 @@ function NS.BuildOptions()
 
   panel:SetScript("OnShow", function()
     for _, b in ipairs(boxes) do b.Refresh() end
+    unlockBtn:SetText(NS.unlocked and "Lock all" or "Unlock all")
   end)
+
 
   if Settings and Settings.RegisterCanvasLayoutCategory then
     local cat = Settings.RegisterCanvasLayoutCategory(panel, "Nags")
@@ -150,7 +180,18 @@ end
 SLASH_NAGS1 = "/nags"
 SlashCmdList["NAGS"] = function(msg)
   local cmd = (msg or ""):lower():match("^%s*(%S*)")
-  if cmd == "log" then
+  if cmd == "test" then
+    NS.TestAll()
+    NS.say("showing every alert for a few seconds.")
+  elseif cmd == "unlock" or cmd == "lock" then
+    NS.SetUnlocked(cmd == "unlock")
+    if NS.unlockButton then NS.unlockButton:SetText(NS.unlocked and "Lock all" or "Unlock all") end
+    NS.say(NS.unlocked and "unlocked: shift-drag the buttons, drag the arcs (mouse wheel sizes them). /nags lock when done."
+      or "locked.")
+  elseif cmd == "reset" then
+    NS.ResetAll()
+    NS.say("everything moved back to its starting spot.")
+  elseif cmd == "log" then
     if NS.logStatus then NS.logStatus() else NS.say("Auto combat log isn't running.") end
   elseif cmd == "status" then
     NS.say("zone: " .. NS.zoneKind() .. ", in combat: " .. tostring(NS.inCombat()) .. ".")

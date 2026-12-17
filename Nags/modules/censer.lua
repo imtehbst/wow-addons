@@ -36,17 +36,14 @@ NS.Register("censer", {
     return ok and plain(n) or 0
   end
 
-  -- true: buff up / false: missing / nil: can't tell
+  -- true: buff up / false: missing / nil: can't tell (Core's shared read of your buffs)
+  local BUFF_NAMES = { [BUFF] = true }
   local function hasBuff()
-    if aurasSecret() then return nil end
-    local ok, aura
-    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
-      ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", BUFF, "HELPFUL")
-    elseif AuraUtil and AuraUtil.FindAuraByName then
-      ok, aura = pcall(AuraUtil.FindAuraByName, BUFF, "player", "HELPFUL")
-    else
-      return nil
-    end
+    local r = NS.hasPlayerBuff(nil, BUFF_NAMES)
+    if r ~= nil or aurasSecret() then return r end
+    -- some buffs unreadable: ask for this one by name
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return nil end
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", BUFF, "HELPFUL")
     if not ok or issecret(aura) then return nil end
     return aura ~= nil
   end
@@ -100,7 +97,7 @@ NS.Register("censer", {
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("CenserNag")
+    GameTooltip:AddLine("Nags: Censer")
     GameTooltip:AddLine("Click to use your " .. ITEM .. " (" .. BUFF .. ").", 1, 1, 1)
     GameTooltip:AddLine("Shift-drag to move.", 0.7, 0.7, 0.7)
     GameTooltip:Show()
@@ -124,6 +121,7 @@ NS.Register("censer", {
   local CONFIRM = 1.5
 
   local function update()
+    if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
     local need = ctx.Allowed() and not plain(UnitIsDeadOrGhost("player"))
       and itemCount() > 0 and hasBuff() == false
@@ -158,7 +156,7 @@ NS.Register("censer", {
   events:RegisterEvent("PLAYER_REGEN_DISABLED")
   events:RegisterEvent("PLAYER_REGEN_ENABLED")
   events:RegisterEvent("BAG_UPDATE_DELAYED")
-  events:RegisterUnitEvent("UNIT_AURA", "player")
+  NS.OnPlayerAura(queueUpdate) -- your buffs changed (Core reads them once for every module)
   events:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_REGEN_DISABLED" then
       -- the in-combat stand-in hides the button (or swaps in its plain copy)
@@ -171,7 +169,7 @@ NS.Register("censer", {
   -- /censernag
   -------------------------------------------------------------------------------
 
-  local function say(msg) print("|cff69ccf0CenserNag:|r " .. msg) end
+  local say = NS.sayer("Censer")
 
   SLASH_CENSERNAG1 = "/censernag"
   SlashCmdList["CENSERNAG"] = function(msg)
@@ -199,7 +197,16 @@ NS.Register("censer", {
   end
 
   placeButton()
-  C_Timer.NewTicker(1, queueUpdate) -- finishes the CONFIRM wait; catches anything events miss
+
+  -- options page: Sound box, Test, Unlock (shift-drag while shown), Reset position
+  ctx.soundKey = "sound"
+  ctx.Test = function() return NS.HoldButton(ctx, btn, label, "Censer (test)", 5, queueUpdate) end
+  ctx.Unlock = function(on)
+    if on then NS.HoldButton(ctx, btn, label, "Censer (test)", nil, queueUpdate)
+    elseif ctx.release then ctx.release() end
+  end
+  ctx.Reset = function() db.point = nil; placeButton() end
+  NS.Every(ctx, function() if not pending then update() end end) -- Core's shared 1 s timer; finishes the CONFIRM wait; catches anything events miss
   ctx.OnChange(queueUpdate)
 
 end)
