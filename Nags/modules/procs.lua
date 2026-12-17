@@ -222,10 +222,18 @@ NS.Register("procs", {
       end
     end
 
+    -- runs every frame while shown: the arc moves smoothly, but the number only
+    -- changes once a second, so its text is set only when it changes
+    function v:SetSecs(n) -- n: whole seconds, or 0 for blank
+      if self.shownSecs ~= n then
+        self.shownSecs = n
+        self.timer:SetText(n > 0 and tostring(n) or "")
+      end
+    end
     function v:SetLeft(secs)
-      if not secs then self:SetFraction(1) self.timer:SetText("") return end
+      if not secs then self:SetFraction(1) self:SetSecs(0) return end
       self:SetFraction(secs / p.duration)
-      self.timer:SetText(secs > 0 and tostring(math.ceil(secs)) or "")
+      self:SetSecs(secs > 0 and math.ceil(secs) or 0)
     end
 
     v:SetFraction(1)
