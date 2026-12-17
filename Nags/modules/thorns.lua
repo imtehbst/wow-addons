@@ -587,10 +587,18 @@ NS.Register("thorns", {
   local ccContainer -- Blizzard aura container, set up by buildCCContainer below
   local updateCC -- defined below
 
+  -- the countdown number changes once a second; set the text only when it does
+  local ccShownSecs
+  local function setCCSecs(n)
+    if ccShownSecs ~= n then
+      ccShownSecs = n
+      ccTimer:SetText(n > 0 and tostring(n) or "")
+    end
+  end
   cc:SetScript("OnUpdate", function()
-    if not ccExpires then ccTimer:SetText("") return end
+    if not ccExpires then setCCSecs(0) return end
     local left = ccExpires - GetTime()
-    ccTimer:SetText(left > 0 and tostring(math.ceil(left)) or "")
+    setCCSecs(left > 0 and math.ceil(left) or 0)
     if left < -1 and not ccMoving then updateCC() end -- missed the removal somehow
   end)
 
