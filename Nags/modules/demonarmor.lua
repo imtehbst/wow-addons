@@ -1,8 +1,8 @@
 local _, NS = ...
 
 NS.Register("demonarmor", {
-  title = "Demon Armor reminder",
-  desc = "No Demon Armor or Demon Skin up (or under a minute left): a button that casts the best one you know. Tick In combat to also see it (not clickable) in fights. /demonarmor",
+  title = "Demon Skin / Demon Armor reminder",
+  desc = "No Demon Skin or Demon Armor up (or under a minute left): a button that casts Demon Skin, or Demon Armor once you know it. Tick In combat to also see it (not clickable) in fights. /demonskin",
   class = "WARLOCK",
 }, function(ctx)
   -- Warlock armor reminder: when you have no Demon Skin / Demon Armor (or Fel
@@ -191,7 +191,8 @@ NS.Register("demonarmor", {
   local say = NS.sayer("Demon Armor")
 
   SLASH_NAGSDEMONARMOR1 = "/demonarmor"
-  SLASH_NAGSDEMONARMOR2 = "/danag"
+  SLASH_NAGSDEMONARMOR2 = "/demonskin"
+  SLASH_NAGSDEMONARMOR3 = "/danag"
   SlashCmdList["NAGSDEMONARMOR"] = function(msg)
     if not db then return end
     local cmd = (msg or ""):lower():match("^%s*(%S*)")
@@ -213,7 +214,7 @@ NS.Register("demonarmor", {
       end
       say("Reminder " .. (ctx.IsEnabled() and "on" or "off") .. ", sound " .. ((db.sound ~= false) and "on" or "off")
         .. ". Armor up right now: " .. state .. ". Button casts: " .. spell .. ".")
-      say("/demonarmor on|off   /demonarmor sound   /demonarmor reset   (shift-drag the button to move it)")
+      say("/demonskin on|off   /demonskin sound   /demonskin reset   (shift-drag the button to move it)")
     end
     queueUpdate()
   end
