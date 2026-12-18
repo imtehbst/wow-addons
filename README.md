@@ -2,12 +2,13 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## Nags (v1.1)
+## Nags (v1.2)
 
 All the reminders and proc alerts in one addon (it replaced ThornsNag, AspectNag, TrueshotNag, OilNag, CenserNag, RFNag and ProcPing; their code is in this repo's history). Only the parts for your class run:
 
 - **Druid:** Thorns on the tank (click to cast), Clearcasting alert, mana oil, Arcane Censer, Insight / Blue Dragon arcs.
 - **Hunter:** Aspect of the Hawk and Trueshot Aura reminders.
+- **Warlock:** Demon Armor reminder (Demon Skin before you learn Demon Armor): shows when it's off or has under a minute left, click to cast. `/demonarmor` for its settings.
 - **Any class:** Righteous Fury on a paladin tank, auto combat logging in raids.
 
 `/nags` opens the options page (Esc > Options > AddOns > Nags): each part has On, Raid / Dungeon / Open world, In combat, and Sound. The **Test all**, **Unlock all** and **Reset positions** buttons there (or `/nags test`, `/nags unlock`, `/nags lock`, `/nags reset`) show every alert, let you shift-drag the buttons and drag the arcs, and put them back. `/nags status` says what's running here. The old slash commands (`/thorns`, `/procping`, `/rfnag`...) still work.

@@ -120,7 +120,7 @@ def login(cls, setup=""):
     L.execute('fire("ADDON_LOADED", "Nags"); fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD"); run()')
     return L, ns
 
-for cls in ("DRUID", "HUNTER", "PALADIN"):
+for cls in ("DRUID", "HUNTER", "PALADIN", "WARLOCK"):
     L, ns = login(cls)
     errs = [p for p in L.eval("printed").values() if "failed" in p or "error" in p.lower()]
     assert not errs, (cls, errs)
@@ -176,4 +176,17 @@ L.execute("for _ = 1, 3 do tick(); run() end")
 assert L.eval("frames.ThornsNagButton.shown") is True
 # a mage's role change (roster event) rebuilds the list; a warrior with no role in Defensive Stance counts
 L.execute("UNITBUFFS.raid3 = { { name = 'Spell71', spellId = 71 } }; fire('UNIT_AURA', 'raid3'); T = T + 3; run(); tick(); run()")
+# warlock: no armor up -> the Demon Armor button comes up; with it up -> it goes away
+L, ns = login("WARLOCK")
+L.execute("for _ = 1, 3 do tick(); run() end")
+assert L.eval("frames.NagsDemonArmorButton.shown") is True
+L.execute("BUFFS = { { name = 'Spell706', spellId = 706, expirationTime = T + 1800 } }; fire('UNIT_AURA', 'player'); run()")
+assert L.eval("frames.NagsDemonArmorButton.shown") is False
+# under a minute left: back up
+L.execute("BUFFS[1].expirationTime = T + 30; fire('UNIT_AURA', 'player'); run(); for _ = 1, 3 do tick(); run() end")
+assert L.eval("frames.NagsDemonArmorButton.shown") is True
+# a druid never gets it
+L, ns = login("DRUID")
+L.execute("for _ = 1, 3 do tick(); run() end")
+assert L.eval("frames.NagsDemonArmorButton") is None
 print("Nags addon checks passed")
