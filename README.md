@@ -2,7 +2,7 @@
 
 Addons for WoW Forever (Interface 16001).
 
-## Nags (v1.2)
+## Nags (v1.3)
 
 All the reminders and proc alerts in one addon (it replaced ThornsNag, AspectNag, TrueshotNag, OilNag, CenserNag, RFNag and ProcPing; their code is in this repo's history). Only the parts for your class run:
 
