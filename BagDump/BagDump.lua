@@ -282,7 +282,7 @@ local function logNeedsName(objectives, name)
   return false
 end
 
--- verdict for one quest item: "DELETE", "KEEP" or "CHECK", plus a reason
+-- verdict for one quest item: "DELETE", "KEEP" or "CHECK", plus a reason (and true if DELETE is because its quests are done)
 local function verdictFor(db, log, itemID, name, startsQuest)
   local inLog, objectives = log[1], log[2]
   if logNeedsName(objectives, name) then return "KEEP", "a quest in your log needs it" end
@@ -301,7 +301,7 @@ local function verdictFor(db, log, itemID, name, startsQuest)
     if db then return "DELETE", "nothing in your log needs it, and Questie doesn't link it to any quest" end
     return "DELETE", "nothing in your log needs it (install or enable Questie for a surer answer)"
   end
-  if #open == 0 then return "DELETE", "already done: " .. table.concat(done, ", ") end
+  if #open == 0 then return "DELETE", "already done: " .. table.concat(done, ", "), true end
   return "CHECK", "for " .. table.concat(open, ", ") .. ", which you haven't done or picked up (could be repeatable)"
 end
 
@@ -310,12 +310,8 @@ local function isQuestItemID(itemID)
   return classID == 12
 end
 
-local function buildCheck()
-  local db = questieDB()
-  completedCache = nil
-  local log = { readQuestLog() }
-  local groups = { DELETE = {}, CHECK = {}, KEEP = {} }
-  local seen = {}
+-- every container worth looking in: bags, keyring, and the bank while it is open
+local function containersToCheck()
   local bags = {}
   for bag = 0, (NUM_BAG_SLOTS or 4) do bags[#bags + 1] = bag end
   local keyring = KEYRING_CONTAINER or (Enum and Enum.BagIndex and Enum.BagIndex.Keyring)
@@ -323,7 +319,16 @@ local function buildCheck()
   local last = NUM_BAG_SLOTS or 4
   for bag = last + 1, last + (NUM_BANKBAGSLOTS or 7) + 1 do bags[#bags + 1] = bag end
   if bankOpen then bags[#bags + 1] = BANK_CONTAINER or -1 end
-  for _, bag in ipairs(bags) do
+  return bags
+end
+
+local function buildCheck()
+  local db = questieDB()
+  completedCache = nil
+  local log = { readQuestLog() }
+  local groups = { DELETE = {}, CHECK = {}, KEEP = {} }
+  local seen = {}
+  for _, bag in ipairs(containersToCheck()) do
     for slot = 1, numSlots(bag) do
       local ok, itemID, _, link = pcall(slotItem, bag, slot)
       if ok and itemID and not seen[itemID] then
@@ -355,11 +360,32 @@ local function buildCheck()
   return table.concat(lines, "\n")
 end
 
--- one-line verdict in a quest item's tooltip (cached; refreshed when your quest log changes)
+-- A tooltip only knows the item, but which quest an item starts is only answered per bag slot.
+-- Returns true if one of your containers holds the item, plus the quest it starts (nil if none).
+local function findInBags(wantedID)
+  local found = false
+  for _, bag in ipairs(containersToCheck()) do
+    for slot = 1, numSlots(bag) do
+      local ok, itemID = pcall(slotItem, bag, slot)
+      if ok and itemID == wantedID then
+        local okQ, _, startsQuest = pcall(slotQuestInfo, bag, slot)
+        if okQ then
+          found = true
+          if startsQuest and startsQuest ~= 0 then return true, startsQuest end
+        end
+      end
+    end
+  end
+  return found, nil
+end
+
+-- one-line verdict in a quest item's tooltip (cached; refreshed when your quest log, bags or bank change)
 local tipCache = {}
 local logChanged = CreateFrame("Frame")
 logChanged:RegisterEvent("QUEST_LOG_UPDATE")
 logChanged:RegisterEvent("QUEST_TURNED_IN")
+logChanged:RegisterEvent("BAG_UPDATE")
+logChanged:RegisterEvent("BANKFRAME_OPENED")
 logChanged:SetScript("OnEvent", function() tipCache = {} end)
 
 local COLOR = { DELETE = "|cffff6060", CHECK = "|cffffd040", KEEP = "|cff60ff60" }
@@ -370,7 +396,13 @@ local function addTooltipLine(tip, itemID)
   local entry = tipCache[itemID]
   if not entry then
     local ok, v, why = pcall(function()
-      return verdictFor(questieDB(), { readQuestLog() }, itemID, (GetItemInfoFn(itemID)), nil)
+      local inBags, startsQuest = findInBags(itemID)
+      local verdict, reason, linked = verdictFor(questieDB(), { readQuestLog() }, itemID, (GetItemInfoFn(itemID)), startsQuest)
+      -- not in your bags (loot window, chat link): the game can't say here whether it starts a quest
+      if verdict == "DELETE" and not linked and not inBags then
+        return "CHECK", "nothing in your log needs it, but it may start a quest"
+      end
+      return verdict, reason
     end)
     if not ok then return end
     entry = { v, why }
