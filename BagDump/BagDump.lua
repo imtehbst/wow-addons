@@ -325,7 +325,7 @@ local function buildCheck()
   if bankOpen then bags[#bags + 1] = BANK_CONTAINER or -1 end
   for _, bag in ipairs(bags) do
     for slot = 1, numSlots(bag) do
-      local ok, itemID, count, link = pcall(slotItem, bag, slot)
+      local ok, itemID, _, link = pcall(slotItem, bag, slot)
       if ok and itemID and not seen[itemID] then
         local okQ, isQuestItem, startsQuest = pcall(slotQuestInfo, bag, slot)
         if (okQ and isQuestItem) or (okQ and startsQuest and startsQuest ~= 0) or isQuestItemID(itemID) then
