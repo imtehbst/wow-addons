@@ -179,7 +179,7 @@ NS.Register("aspect", {
   events:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
   events:RegisterEvent("SPELLS_CHANGED")
   NS.OnPlayerAura(queueUpdate) -- your buffs changed (Core reads them once for every module)
-  events:SetScript("OnEvent", function(_, event, arg1)
+  events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
       -- the in-combat stand-in hides the button (or swaps in its plain copy)
     else

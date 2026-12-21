@@ -43,13 +43,6 @@ NS.Register("procs", {
     return ok and plain(n) or nil
   end
 
-  local function spellIcon(id)
-    local ok, t
-    if C_Spell and C_Spell.GetSpellTexture then ok, t = pcall(C_Spell.GetSpellTexture, id)
-    elseif GetSpellTexture then ok, t = pcall(GetSpellTexture, id) end
-    return ok and plain(t) or nil
-  end
-
   local function aurasSecret()
     if C_Secrets and C_Secrets.ShouldAurasBeSecret then
       local ok, v = pcall(C_Secrets.ShouldAurasBeSecret)
