@@ -21,14 +21,17 @@ Install: copy the `Nags` folder into `Interface/AddOns`. Self-check: `python tes
 
 Moved to its own repo: https://github.com/imtehbst/ProfessionCDTracker
 
-## BagDump (v1.2)
+## BagDump (v1.3)
 
 Type `/bagdump` to open a window listing everything in your bags and your quest log, ready to copy and paste.
 
 - `/bagdump check` sorts your quest items into Delete / Check yourself / Keep (uses Questie if installed), and quest item tooltips get a one-line verdict.
+- On an item that starts a quest you have not done, the tooltip says "Check yourself" and names the quest, with or without Questie.
 - Bank contents are included only while the bank window is open.
 - The keyring is listed as the keyring, not as bank.
 
 ### Install
 
 Copy the `BagDump` folder into the game's `Interface/AddOns` folder (the same folder your other addons, like MythicSim, are in), then restart the game or type `/reload`.
+
+Self-check: `python tests/check_bagdump.py .` (needs `pip install lupa`).
