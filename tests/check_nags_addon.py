@@ -2,10 +2,13 @@
 # WoW (real Lua via lupa), logs in as a druid and as a hunter, and drives the shared buff
 # read, the shared timer, Test / Unlock / Reset and the Thorns tank list.
 # Run: python tests/check_nags_addon.py .   (needs: pip install lupa)
-import lupa, sys, re
+import lupa, os, sys, re
 root = sys.argv[1] if len(sys.argv) > 1 else "."
 toc = open(root + "/Nags/Nags.toc", encoding="utf-8").read()
 files = [l.strip().replace("\\", "/") for l in toc.splitlines() if l.strip() and not l.startswith("#")]
+# a module file that isn't in the .toc never loads in game
+missing = [m for m in sorted(os.listdir(root + "/Nags/modules")) if m.endswith(".lua") and "modules/" + m not in files]
+assert not missing, "not listed in Nags.toc: " + ", ".join(missing)
 
 MOCK = r"""
 CLASS = "DRUID"
@@ -70,7 +73,7 @@ function UnitIsDeadOrGhost() return false end
 function UnitIsFriend() return true end
 function UnitAffectingCombat() return false end
 function UnitOnTaxi() return false end
-function IsMounted() return false end
+function IsMounted() return MOUNTED == true end
 function InCombatLockdown() return INCOMBAT == true end
 function IsInInstance() return true, "raid" end
 function IsInRaid() return GROUP > 0 end
@@ -185,6 +188,21 @@ assert L.eval("frames.NagsDemonArmorButton.shown") is False
 # under a minute left: back up
 L.execute("BUFFS[1].expirationTime = T + 30; fire('UNIT_AURA', 'player'); run(); for _ = 1, 3 do tick(); run() end")
 assert L.eval("frames.NagsDemonArmorButton.shown") is True
+# mounted: quiet; back up once you dismount
+L.execute("MOUNTED = true; tick(); run()")
+assert L.eval("frames.NagsDemonArmorButton.shown") is False
+L.execute("MOUNTED = false; for _ = 1, 3 do tick(); run() end")
+assert L.eval("frames.NagsDemonArmorButton.shown") is True
+# /rfnag test: the 1 s timer leaves the box up; it goes away when the 5 s are over
+L, ns = login("PALADIN")
+L.execute('timers = {}; SlashCmdList.RFNAG("test"); held = timers; timers = {}; held[2](); tick(); tick()')  # held: the 5 s wait, then the 0.3 s update
+assert L.eval("frames.RFNagWarning.shown") is True
+L.execute("timers = held; run()")
+assert L.eval("frames.RFNagWarning.shown") is False
+# in combat it says so instead of claiming to show it
+L.execute('INCOMBAT = true; printed = {}; SlashCmdList.RFNAG("test")')
+assert L.eval("frames.RFNagWarning.shown") is False
+assert "in combat" in L.eval("printed[1]"), L.eval("printed[1]")
 # a druid never gets it
 L, ns = login("DRUID")
 L.execute("for _ = 1, 3 do tick(); run() end")
