@@ -316,11 +316,8 @@ NS.Register("rf", {
       say(n and ("Tank set to " .. n .. ". /rfnag tank with no target goes back to automatic.")
         or "Tank cleared: going by paladin + Tank role again.")
     elseif cmd == "test" then
-      wtext:SetText("Test: no " .. RF_NAME .. "!")
-      whisperTo = nil
-      warn:Show()
-      C_Timer.After(5, queueUpdate)
-      say("Showing the warning for 5 seconds (shift-drag to move it).")
+      if ctx.Test() then say("Showing the warning for 5 seconds (shift-drag to move it).")
+      else say("Can't show the test in combat. Try again after the fight.") end
     else
       local t = findTank()
       local h = t and hasRF(t)

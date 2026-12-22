@@ -56,6 +56,7 @@ NS.Register("demonarmor", {
   local function quietNow()
     if plain(UnitIsDeadOrGhost("player")) then return true end
     if plain(UnitOnTaxi("player")) then return true end
+    if plain(IsMounted()) then return true end
     if UnitHasVehicleUI and plain(UnitHasVehicleUI("player")) then return true end
     return false
   end

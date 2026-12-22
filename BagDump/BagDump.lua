@@ -209,6 +209,25 @@ local function questieQuestsFor(db, itemID)
   return ids
 end
 
+-- Is this item one a quest in your log gave you to deliver, or needs without listing it as an
+-- objective? The log's text never names those. Quest fields "sourceItemId" (one ID) and
+-- "requiredSourceItems" (a list) checked in Questie's source, Dec 2026.
+-- Returns the quest ID / false (no) / nil (can't tell: a quest Questie doesn't know, or a failed read)
+local function logSourceQuest(db, inLog, itemID)
+  local sure = true
+  for q in pairs(inLog) do
+    if type(dbQuery(db, "QueryQuestSingle", q, "name")) ~= "string" then sure = false end
+    for _, key in ipairs({ "sourceItemId", "requiredSourceItems" }) do
+      local ok, v = pcall(db.QueryQuestSingle, q, key)
+      local ids = {}
+      if ok then addIDs(ids, v) else sure = false end
+      if ids[itemID] then return q end
+    end
+  end
+  if sure then return false end
+  return nil
+end
+
 local completedCache
 local function isQuestDone(questID)
   if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
@@ -297,9 +316,20 @@ local function verdictFor(db, log, itemID, name, startsQuest)
     if isQuestDone(q) then done[#done + 1] = questName(db, q) else open[#open + 1] = questName(db, q) end
   end
 
+  if db then
+    local source = logSourceQuest(db, inLog, itemID)
+    if source then return "KEEP", "for " .. questName(db, source) .. ", which is in your log" end
+    if source == nil then return "CHECK", "Questie couldn't check every quest in your log, so one may still need it" end
+  end
+
   if not any then
-    if db then return "DELETE", "nothing in your log needs it, and Questie doesn't link it to any quest" end
-    return "DELETE", "nothing in your log needs it (install or enable Questie for a surer answer)"
+    if not db then
+      return "CHECK", "no objective in your log names it, but you may be delivering it (install or enable Questie for a surer answer)"
+    end
+    if type(dbQuery(db, "QueryItemSingle", itemID, "name")) ~= "string" then
+      return "CHECK", "nothing in your log needs it, but Questie doesn't know this item"
+    end
+    return "DELETE", "nothing in your log needs it, and Questie doesn't link it to any quest"
   end
   if #open == 0 then return "DELETE", "already done: " .. table.concat(done, ", "), true end
   return "CHECK", "for " .. table.concat(open, ", ") .. ", which you haven't done or picked up (could be repeatable)"
