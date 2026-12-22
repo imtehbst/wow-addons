@@ -319,7 +319,7 @@ local function verdictFor(db, log, itemID, name, startsQuest)
   if db then
     local source = logSourceQuest(db, inLog, itemID)
     if source then return "KEEP", "for " .. questName(db, source) .. ", which is in your log" end
-    if source == nil then return "CHECK", "Questie couldn't check every quest in your log, so one may still need it" end
+    if source == nil and #open == 0 then return "CHECK", "Questie couldn't check every quest in your log, so one may still need it" end
   end
 
   if not any then
