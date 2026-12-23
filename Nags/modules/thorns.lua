@@ -317,7 +317,7 @@ NS.Register("thorns", {
 
   local function remember(target)
     if type(target) ~= "string" or target == "" then return false end
-    lastCast[(target:match("^([^%-]+)"))] = time() -- drop any "-Realm"
+    lastCast[(target:match("^([^%-%s]+)") or target)] = time() -- first name only, as UnitName gives it: drop any surname or "-Realm"
     return true
   end
 
@@ -480,6 +480,7 @@ NS.Register("thorns", {
   -- Updating
   -------------------------------------------------------------------------------
 
+  local buttonName -- their name: raid1 can become someone else mid-fight
   local alertedFor -- tank we already played the sound for
 
   local function update()
@@ -496,7 +497,7 @@ NS.Register("thorns", {
     if unit then
       local name = unitName(unit) or "the tank"
       if not InCombatLockdown() then btn:SetAttribute("unit", unit) end
-      buttonUnit = unit
+      buttonUnit, buttonName = unit, unitName(unit)
       if why == "low" then
         label:SetText(THORNS .. " running low on " .. name)
       elseif why == "guess" then
@@ -510,8 +511,13 @@ NS.Register("thorns", {
       end
       alertedFor = name
     else
-      stand.Hide(true)
-      alertedFor = nil
+      -- Buffs hidden mid-fight: keep the plain copy up until you cast Thorns yourself, or the
+      -- tank dies or leaves. Not with another druid around: their Thorns can't be seen either.
+      local unsure = InCombatLockdown() and aurasSecret() and ctx.Allowed() and buttonName
+        and unitName(buttonUnit) == buttonName
+        and reachable(buttonUnit) and not otherDruid() and fromOwnCasts(buttonName) ~= nil
+      stand.Hide(not unsure)
+      if not unsure then alertedFor = nil end
     end
   end
 

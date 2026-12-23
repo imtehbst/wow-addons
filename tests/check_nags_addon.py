@@ -207,4 +207,35 @@ assert "in combat" in L.eval("printed[1]"), L.eval("printed[1]")
 L, ns = login("DRUID")
 L.execute("for _ = 1, 3 do tick(); run() end")
 assert L.eval("frames.NagsDemonArmorButton") is None
+# Thorns "In combat" copy with buffs hidden mid-fight: stays up until you cast it yourself,
+# the tank dies, or combat ends; with another druid in the group it goes away as before
+def thorns_fight(other="PRIEST"):
+    L, ns = login("DRUID", '''
+HID = false; C_Secrets = { ShouldAurasBeSecret = function() return HID end }
+made = {}; local cf = CreateFrame
+CreateFrame = function(k, n, ...) local o = cf(k, n, ...); if k == "Frame" and n == nil then made[#made + 1] = o end return o end
+GROUP = 2; CLASSES = { raid1 = "WARRIOR", raid2 = "%s" }; ROLES = { raid1 = "TANK" }
+NagsDB = { modules = { thorns = { enabled = true, where = { raid = true }, combatShow = true } } }
+''' % other)
+    L.execute("for _ = 1, 4 do tick(); run() end")
+    assert L.eval("frames.ThornsNagButton.shown") is True
+    L.execute("fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; HID = true; for _ = 1, 3 do tick(); run() end")
+    return L, lambda: L.eval("(function() for _, o in ipairs(made) do if o.shown then return true end end return false end)()")
+L, up = thorns_fight()
+assert up() is True
+L.execute("fire('UNIT_SPELLCAST_SENT', 'player', 'raid1', 'g1', 467); fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'g1', 467); tick(); run()")
+assert up() is False
+for target in ("raid1 Second", "raid1-Second"):  # Forever characters have a surname
+    L, up = thorns_fight()
+    L.execute("fire('UNIT_SPELLCAST_SENT', 'player', '%s', 'g1', 467); fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'g1', 467); tick(); run()" % target)
+    assert up() is False, target
+L, up = thorns_fight()
+L.execute("fire('PLAYER_REGEN_ENABLED'); INCOMBAT = false; HID = false")
+assert up() is False
+L, up = thorns_fight("DRUID")
+assert up() is False
+# the tank leaves and someone else becomes raid1: it isn't about them
+L, up = thorns_fight()
+L.execute("local un = UnitName; UnitName = function(u) if u == 'raid1' then return 'Healer' end return un(u) end; CLASSES.raid1 = 'PRIEST'; tick(); run()")
+assert up() is False
 print("Nags addon checks passed")
