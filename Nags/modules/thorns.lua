@@ -383,26 +383,39 @@ NS.Register("thorns", {
     return druidElse
   end
 
+  local alertedFor -- tank we already played the sound for
+
+  -- in range first, so a tank far away doesn't hide the one next to you; stays on the tank already shown
   local function tankNeedingThornsNow()
+    local near, nearWhy, far, farWhy
     for _, unit in ipairs(tanks()) do
+      local need
       local name = unitName(unit)
       if name and plain(UnitIsDeadOrGhost(unit)) then lastCast[name] = nil; seenUntil[name] = nil end -- buffs drop on death
       if reachable(unit) then
         local has, expires = findBuff(unit, THORNS_IDS, THORNS_NAMES)
         if has and name and expires and expires > 0 then seenUntil[name] = expires end
         if has == false and name then seenUntil[name] = nil end
-        if has == false then return unit, "missing" end
-        if has and expires and expires > 0 and expires - GetTime() < REFRESH then return unit, "low" end
+        if has == false then need = "missing" end
+        if has and expires and expires > 0 and expires - GetTime() < REFRESH then need = "low" end
         if has == nil then
           local why = fromOwnCasts(name)
           -- a guess can't see Thorns from another druid, so only guess when
           -- you're the group's only druid, and not mid-fight
-          if why == "missing" and not otherDruid() and not InCombatLockdown() then return unit, "guess" end
-          if why == "low" then return unit, "low" end
+          if why == "missing" and not otherDruid() and not InCombatLockdown() then need = "guess" end
+          if why == "low" then need = "low" end
         end
       end
+      if need then
+        local current = name and (name == alertedFor or missingSince[name])
+        if inThornsRange(unit) == false then
+          if current or not far then far, farWhy = unit, need end
+        elseif current then return unit, need
+        elseif not near then near, nearWhy = unit, need end
+      end
     end
-    return nil
+    if near then return near, nearWhy end
+    return far, farWhy
   end
 
   -- Same, but "missing" has to hold for a couple of seconds first: right after a
@@ -481,7 +494,6 @@ NS.Register("thorns", {
   -------------------------------------------------------------------------------
 
   local buttonName -- their name: raid1 can become someone else mid-fight
-  local alertedFor -- tank we already played the sound for
 
   local function update()
     if ctx.testing then return end -- held up by Test / Unlock on the options page

@@ -166,11 +166,11 @@ NS.Register("rf", {
     if button ~= "LeftButton" or dragging or IsShiftKeyDown() then return end
     if not whisperTo then print("|cff66c8ffNags|r |cffffd100Righteous Fury:|r No one to whisper (test box, or you're the tank).") return end
     if GetTime() - lastWhisper < WHISPER_CD then return end
-    lastWhisper = GetTime()
     -- the modern client keeps chat in C_ChatInfo; it can also refuse addon chat in instance combat, so don't throw
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     local ok = send and pcall(send, "Hey, your " .. RF_NAME .. " is off!", "WHISPER", nil, whisperTo)
-    if not ok then print("|cff66c8ffNags|r |cffffd100Righteous Fury:|r Couldn't whisper " .. whisperTo .. " right now (the game blocked it, try out of combat).") end
+    if ok then lastWhisper = GetTime() -- a blocked whisper can be tried again straight away
+    else print("|cff66c8ffNags|r |cffffd100Righteous Fury:|r Couldn't whisper " .. whisperTo .. " right now (the game blocked it, try out of combat).") end
   end)
 
   local function placeWarn()
