@@ -238,4 +238,25 @@ assert up() is False
 L, up = thorns_fight()
 L.execute("local un = UnitName; UnitName = function(u) if u == 'raid1' then return 'Healer' end return un(u) end; CLASSES.raid1 = 'PRIEST'; tick(); run()")
 assert up() is False
+# two tanks: one out of range must not hide the reminder for the one next to you
+L, ns = login("DRUID", 'GROUP = 2; CLASSES = { raid1 = "WARRIOR", raid2 = "WARRIOR" }; ROLES = { raid1 = "TANK", raid2 = "TANK" }; '
+              'C_Spell.IsSpellInRange = function(_, u) return u ~= "raid1" end')
+L.execute("for _ = 1, 4 do tick(); run() end")
+assert L.eval("frames.ThornsNagButton.shown") is True
+# both running low, one crossing range every 2 s: the button stays on the tank already shown, no repeat sounds
+L, ns = login("DRUID", 'GROUP = 2; CLASSES = { raid1 = "WARRIOR", raid2 = "WARRIOR" }; ROLES = { raid1 = "TANK", raid2 = "TANK" }; '
+              'far = true; sounds = 0; PlaySound = function() sounds = sounds + 1 end; C_Spell.IsSpellInRange = function(_, u) return u ~= "raid1" or not far end; '
+              'for _, u in ipairs({ "raid1", "raid2" }) do UNITBUFFS[u] = { { name = "Spell467", spellId = 467, expirationTime = T + 29 } } end')
+L.execute('rawset(frames.ThornsNagButton, "SetAttribute", function(_, k, v) if k == "unit" then aimed = v end end); for _ = 1, 4 do tick(); run() end; sounds = 0')
+for i in range(20):  # 20 s, still inside the 29 s left
+    L.execute("far = %s; tick(); run()" % ("true" if i % 4 < 2 else "false"))
+    assert L.eval("frames.ThornsNagButton.shown") is True and L.eval("aimed") == "raid2", i
+assert L.eval("sounds") == 0, L.eval("sounds")
+
+# a whisper the game blocked can be tried again straight away
+L, ns = login("WARLOCK", 'GROUP = 1; CLASSES = { raid1 = "PALADIN" }; ROLES = { raid1 = "TANK" }; tries = 0; IsShiftKeyDown = function() return false end; '
+              'C_ChatInfo = { SendChatMessage = function() tries = tries + 1; if tries == 1 then error("blocked") end end }')
+L.execute('for _ = 1, 4 do tick(); run() end; w = frames.RFNagWarning; for _ = 1, 3 do w._OnMouseUp(w, "LeftButton") end')
+assert L.eval("tries") == 2  # blocked, sent, then the 15 s wait
+
 print("Nags addon checks passed")
