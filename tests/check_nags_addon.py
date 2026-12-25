@@ -1,6 +1,7 @@
 # Smoke test for the combined Nags addon: loads Core, every module and Options in a fake
 # WoW (real Lua via lupa), logs in as a druid and as a hunter, and drives the shared buff
 # read, the shared timer, Test / Unlock / Reset and the Thorns tank list.
+# Every module has at least one check of when it shows and when it goes away.
 # Run: python tests/check_nags_addon.py .   (needs: pip install lupa)
 import lupa, os, sys, re
 root = sys.argv[1] if len(sys.argv) > 1 else "."
@@ -258,5 +259,97 @@ L, ns = login("WARLOCK", 'GROUP = 1; CLASSES = { raid1 = "PALADIN" }; ROLES = { 
               'C_ChatInfo = { SendChatMessage = function() tries = tries + 1; if tries == 1 then error("blocked") end end }')
 L.execute('for _ = 1, 4 do tick(); run() end; w = frames.RFNagWarning; for _ = 1, 3 do w._OnMouseUp(w, "LeftButton") end')
 assert L.eval("tries") == 2  # blocked, sent, then the 15 s wait
+
+# the four buff-style buttons: up (with one sound) once the buff has been missing a moment, quiet while mounted (hunter ones),
+# dead or in a zone that isn't ticked, away when it's back, and up with a sound again the next time it drops
+SOUNDS = "sounds = 0; PlaySound = function() sounds = sounds + 1 end; "
+WAIT = "for _ = 1, 3 do tick(); run() end"
+def reminder(cls, key, button, bring, drop, setup="", mounted=True):
+    off = "".join("%s = { enabled = false }, " % f[8:-4] for f in files if f.startswith("modules/") and f[8:-4] != key)
+    L, ns = login(cls, SOUNDS + "NagsDB = { modules = { " + off + "} }; " + setup)  # on its own, so every sound is its own
+    shown = lambda: L.eval("frames.%s.shown" % button)
+    assert shown() is not True, (key, "must hold a moment first")
+    L.execute(WAIT)
+    assert shown() is True and L.eval("sounds") == 1, (key, "missing", L.eval("sounds"))
+    L.execute("for _ = 1, 10 do tick(); run() end")
+    assert L.eval("sounds") == 1, (key, "sound repeated")
+    L.execute(bring + "; fire('UNIT_AURA', 'player'); tick(); run()")
+    assert shown() is False, (key, "still up with the buff on")
+    L.execute(drop + "; fire('UNIT_AURA', 'player'); " + WAIT)
+    assert shown() is True and L.eval("sounds") == 2, (key, "dropped again", L.eval("sounds"))
+    if mounted:
+        L.execute("MOUNTED = true; tick(); run()")
+        assert shown() is False, (key, "mounted")
+        L.execute("MOUNTED = false; " + WAIT)
+        assert shown() is True, (key, "dismounted")
+    L.execute("UnitIsDeadOrGhost = function() return true end; tick(); run()")
+    assert shown() is False, (key, "dead")
+    L.execute("UnitIsDeadOrGhost = function() return false end; " + WAIT)
+    assert shown() is True, (key, "alive again")
+    L.execute("NagsDB.modules.%s.where.raid = nil; fire('ZONE_CHANGED_NEW_AREA'); run()" % key)
+    assert shown() is False, (key, "zone not ticked")
+    return L
+hawk = "BUFFS = { { name = 'Spell13165', spellId = 13165 } }"
+reminder("HUNTER", "aspect", "AspectNagButton", hawk, "BUFFS = {}")
+reminder("HUNTER", "aspect", "AspectNagButton", "BUFFS = { { name = 'Aspect of the Newt', spellId = 999999 } }", "BUFFS = {}")  # any Aspect counts
+reminder("HUNTER", "trueshot", "TrueshotNagButton", "BUFFS = { { name = 'Spell19506', spellId = 20906 } }", "BUFFS = {}",
+         setup=hawk + "; ")  # an Aspect alone leaves it up
+reminder("PALADIN", "censer", "CenserNagButton", "BUFFS = { { name = 'Magical Awareness', spellId = 5 } }", "BUFFS = {}", mounted=False)
+reminder("DRUID", "oil", "OilNagButton", "OILED = true", "OILED = false", mounted=False,
+         setup="GetInventoryItemID = function() return 1 end; GetWeaponEnchantInfo = function() return OILED == true end; ")
+# a hunter without the talent isn't nagged about Trueshot; no weapon means no oil reminder; no censer in the bags, no censer button
+for cls, button, setup in (("HUNTER", "TrueshotNagButton", "IsPlayerSpell = function(id) return id == 13165 end"),
+                           ("DRUID", "OilNagButton", ""),
+                           ("PALADIN", "CenserNagButton", "C_Item.GetItemCount = function() return 0 end")):
+    L, ns = login(cls, setup)
+    L.execute(WAIT)
+    assert L.eval("frames.%s.shown" % button) is not True, button
+
+# Righteous Fury: the paladin tank without it brings the box up with one sound, naming them; with it on, the box goes away
+L, ns = login("WARLOCK", SOUNDS + 'BUFFS = { { name = "Spell706", spellId = 706, expirationTime = T + 1800 }, { name = "Magical Awareness", spellId = 5 } }; '
+              'GROUP = 2; CLASSES = { raid1 = "PALADIN", raid2 = "PALADIN" }; ROLES = { raid1 = "HEALER", raid2 = "TANK" }')
+L.execute("for _ = 1, 8 do tick(); run() end")
+assert L.eval("frames.RFNagWarning.shown") is True and L.eval("sounds") == 1, L.eval("sounds")
+L.execute("said = nil; C_ChatInfo = { SendChatMessage = function(_, _, _, to) said = to end }; IsShiftKeyDown = function() return false end; "
+          "frames.RFNagWarning._OnMouseUp(frames.RFNagWarning, 'LeftButton')")
+assert L.eval("said") == "raid2", L.eval("said")  # the tank, not the healing paladin
+L.execute("UNITBUFFS.raid2 = { { name = 'Spell25780', spellId = 25780 } }; fire('UNIT_AURA', 'raid2'); run()")
+assert L.eval("frames.RFNagWarning.shown") is False
+
+# proc arcs: up with one sound while the proc is on, gone when it ends, its spell ID remembered; one can be switched off alone
+L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")
+arc = lambda k: L.eval("frames.ProcPing_%s.shown" % k)
+played = lambda: [x for x in L.eval("played").values() if x == 12889]
+assert arc("insight") is not True and arc("bluedragon") is not True
+L.execute("BUFFS = { { name = 'Insight', spellId = 777, expirationTime = T + 10 } }; fire('UNIT_AURA', 'player'); T = T + 3; fire('UNIT_AURA', 'player')")
+assert arc("insight") is True and arc("bluedragon") is not True and len(played()) == 1
+assert L.eval("NagsDB.data.procs.seen.insight[777]") is True
+L.execute("T = T + 11; frames.ProcPing_insight._OnUpdate()")  # burned out just before the game drops the buff
+assert arc("insight") is False and len(played()) == 1
+L.execute("BUFFS = { { name = 'Spell23684', spellId = 23684, expirationTime = T + 15 } }; fire('UNIT_AURA', 'player')")
+assert arc("bluedragon") is True and arc("insight") is False
+L.execute("BUFFS = {}; fire('UNIT_AURA', 'player')")  # used up early
+assert arc("bluedragon") is False
+L.execute("BUFFS = { { name = 'Spell23684', spellId = 23684, expirationTime = T + 15 } }; fire('UNIT_AURA', 'player')")
+L.execute("BUFFS[2] = { name = 'Insight', spellId = 777, expirationTime = T + 10 }; fire('UNIT_AURA', 'player'); SlashCmdList.PROCPING('off dragon')")
+assert arc("bluedragon") is False and arc("insight") is True
+L.execute("SlashCmdList.PROCPING('on dragon')")
+assert arc("bluedragon") is True
+
+# combat log: on in a raid and off again outside, with Advanced Combat Logging; one you started yourself is never touched
+LOG = "ZONE = 'raid'; IsInInstance = function() return ZONE ~= 'none', ZONE end; LoggingCombat = function(on) if on ~= nil then LOGGING = on end return LOGGING end; "
+L, ns = login("MAGE", LOG + "LOGGING = false; ADV = '0'; C_CVar = { GetCVar = function() return ADV end, SetCVar = function(_, v) ADV = v end }")
+assert L.eval("LOGGING") is True and L.eval("ADV") == "1"
+L.execute("ZONE = 'none'; fire('ZONE_CHANGED_NEW_AREA'); run()")
+assert L.eval("LOGGING") is False
+L.execute("ZONE = 'party'; fire('ZONE_CHANGED_NEW_AREA'); run()")  # dungeons aren't ticked by default
+assert L.eval("LOGGING") is False
+L.execute("LOGGING = true; ZONE = 'raid'; fire('ZONE_CHANGED_NEW_AREA'); run(); ZONE = 'none'; fire('ZONE_CHANGED_NEW_AREA'); run()")
+assert L.eval("LOGGING") is True
+
+# every part listed in Nags.toc is tested above; a new one needs its own check here
+TESTED = {"thorns", "procs", "oil", "censer", "rf", "aspect", "trueshot", "demonarmor", "combatlog"}
+parts = {f[8:-4] for f in files if f.startswith("modules/")}
+assert parts == TESTED, "no check for: " + ", ".join(sorted(parts - TESTED))
 
 print("Nags addon checks passed")
