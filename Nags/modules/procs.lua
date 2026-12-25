@@ -382,6 +382,8 @@ NS.Register("procs", {
         hideFrame(p)
       else
         local has, exp = findProc(p)
+        -- burned out, but the game hasn't dropped the buff yet: don't show it (and play its sound) again
+        if has and type(exp) == "number" and exp > 0 and exp <= GetTime() then has = false end
         if has then
           if not p.active then playProcSound(p) end
           local endsAt = (type(exp) == "number" and exp > 0) and exp
