@@ -308,7 +308,7 @@ for cls, button, setup in (("HUNTER", "TrueshotNagButton", "IsPlayerSpell = func
     assert L.eval("frames.%s.shown" % button) is not True, button
 
 # Righteous Fury: the paladin tank without it brings the box up with one sound, naming them; with it on, the box goes away
-L, ns = login("WARLOCK", SOUNDS + 'BUFFS = { { name = "Spell706", spellId = 706, expirationTime = T + 1800 }, { name = "Magical Awareness", spellId = 5 } }; '
+L, ns = login("WARLOCK", SOUNDS + 'NagsDB = { modules = { palaura = { enabled = false } } }; BUFFS = { { name = "Spell706", spellId = 706, expirationTime = T + 1800 }, { name = "Magical Awareness", spellId = 5 } }; '
               'GROUP = 2; CLASSES = { raid1 = "PALADIN", raid2 = "PALADIN" }; ROLES = { raid1 = "HEALER", raid2 = "TANK" }')
 L.execute("for _ = 1, 8 do tick(); run() end")
 assert L.eval("frames.RFNagWarning.shown") is True and L.eval("sounds") == 1, L.eval("sounds")
@@ -347,6 +347,45 @@ assert rf_box(ME, "PALADIN")[1] is True
 assert rf_box(ME + "LEVELS = { player = 9 }", "PALADIN")[1] is False
 assert rf_box(ME + "IsPlayerSpell = function(id) return id ~= 25780 end", "PALADIN")[1] is False
 
+# paladin auras: each paladin near you needs one of their own on; one sound per paladin each time it drops
+QUIET = "NagsDB = { modules = { " + "".join("%s = { enabled = false }, " % f[8:-4] for f in files if f.startswith("modules/") and f[8:-4] != "palaura") + "} }; "
+DEVO = "{ { name = 'Spell465', spellId = 465, sourceUnit = '%s' } }"
+HOLD = "for _ = 1, 4 do tick(); run() end"
+def aura_box(cls, setup):
+    L, ns = login(cls, SOUNDS + QUIET + setup)
+    assert L.eval("frames.NagsPalAuraWarning.shown") is not True  # must hold a moment first
+    L.execute(HOLD)
+    return L, lambda: L.eval("frames.NagsPalAuraWarning.shown") is True
+two = 'GROUP = 2; CLASSES = { raid1 = "PALADIN", raid2 = "PALADIN" }; '
+WHISPER = ("said = nil; C_ChatInfo = { SendChatMessage = function(_, _, _, to) said = to end }; IsShiftKeyDown = function() return false end; "
+           "frames.NagsPalAuraWarning._OnMouseUp(frames.NagsPalAuraWarning, 'LeftButton')")
+L, up = aura_box("WARLOCK", two + "UNITBUFFS.raid1 = " + DEVO % "raid1")
+assert up() and L.eval("sounds") == 1
+L.execute(WHISPER)
+assert L.eval("said") == "raid2", L.eval("said")
+L.execute("UNITBUFFS.raid2 = { { name = 'Radiant Aura', spellId = 999, sourceUnit = 'raid2' } }; " + HOLD)  # one Forever might add
+assert not up()
+L.execute("UNITBUFFS.raid2 = {}; " + HOLD)
+assert up() and L.eval("sounds") == 2, L.eval("sounds")
+# only someone else's aura on them: can't tell, stay quiet; a hunter's Trueshot Aura isn't a paladin aura
+assert not aura_box("WARLOCK", two + "UNITBUFFS.raid1 = " + DEVO % "raid1" + "; UNITBUFFS.raid2 = " + DEVO % "raid1")[1]()
+assert aura_box("WARLOCK", 'GROUP = 1; CLASSES = { raid1 = "PALADIN" }; UNITBUFFS.raid1 = { { name = "Trueshot Aura", spellId = 19506, sourceUnit = "raid2" } }')[1]()
+# quiet: buffs hidden, too far, dead, offline, no paladin
+one = 'GROUP = 1; CLASSES = { raid1 = "PALADIN" }; '
+for off in ("C_Secrets = { ShouldAurasBeSecret = function() return true end }", "UnitIsVisible = function() return false end",
+            "UnitIsDeadOrGhost = function() return true end", "UnitIsConnected = function() return false end", 'CLASSES.raid1 = "MAGE"'):
+    assert not aura_box("WARLOCK", one + off)[1](), off
+# you, alone: warned with no aura on, not before you know one, not on a flight path
+L, up = aura_box("PALADIN", "")
+assert up()
+L.execute(WHISPER)
+assert L.eval("said") is None  # nobody to whisper
+L.execute("BUFFS = " + DEVO % "player" + "; fire('UNIT_AURA', 'player'); tick(); run()")
+assert not up()
+assert not aura_box("PALADIN", "IsPlayerSpell = function() return false end")[1]()
+assert not aura_box("PALADIN", "UnitOnTaxi = function() return true end")[1]()
+assert not aura_box("DRUID", "")[1]()
+
 # proc arcs: up with one sound while the proc is on, gone when it ends, its spell ID remembered; one can be switched off alone
 L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")
 arc = lambda k: L.eval("frames.ProcPing_%s.shown" % k)
@@ -379,7 +418,7 @@ L.execute("LOGGING = true; ZONE = 'raid'; fire('ZONE_CHANGED_NEW_AREA'); run(); 
 assert L.eval("LOGGING") is True
 
 # every part listed in Nags.toc is tested above; a new one needs its own check here
-TESTED = {"thorns", "procs", "oil", "censer", "rf", "aspect", "trueshot", "demonarmor", "combatlog"}
+TESTED = {"thorns", "procs", "oil", "censer", "rf", "palaura", "aspect", "trueshot", "demonarmor", "combatlog"}
 parts = {f[8:-4] for f in files if f.startswith("modules/")}
 assert parts == TESTED, "no check for: " + ", ".join(sorted(parts - TESTED))
 

@@ -91,29 +91,29 @@ local function scanPlayer()
   local c = { list = {} }
   if NS.aurasSecret() then c.hidden = true return c end
   for i = 1, 40 do
-    local name, id, expires
+    local name, id, expires, source
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
       local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
       if not ok then c.hidden = true return c end
       if not a then break end
-      name, id, expires = a.name, a.spellId, a.expirationTime
+      name, id, expires, source = a.name, a.spellId, a.expirationTime, a.sourceUnit
     elseif UnitBuff then
-      local ok, n, _, _, _, _, e, _, _, _, sid = pcall(UnitBuff, "player", i)
+      local ok, n, _, _, _, _, e, src, _, _, sid = pcall(UnitBuff, "player", i)
       if not ok then c.hidden = true return c end
       if not n then break end
-      name, id, expires = n, sid, e
+      name, id, expires, source = n, sid, e, src
     else
       c.hidden = true
       return c
     end
     name, id, expires = plain(name), plain(id), plain(expires)
     if not name and not id then c.unknown = true
-    else c.list[#c.list + 1] = { name = name, id = id, expires = expires } end
+    else c.list[#c.list + 1] = { name = name, id = id, expires = expires, source = plain(source) } end
   end
   return c
 end
 
--- { list = { {name, id, expires}, ... }, hidden = true if unreadable, unknown = true if some were }
+-- { list = { {name, id, expires, source}, ... }, hidden = true if unreadable, unknown = true if some were }
 function NS.playerAuras()
   if not auraCache then auraCache = scanPlayer() end
   return auraCache
