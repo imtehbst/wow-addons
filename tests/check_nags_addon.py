@@ -84,6 +84,8 @@ function GetNumSubgroupMembers() return 0 end
 function UnitGroupRolesAssigned(u) return ROLES[u] or "NONE" end
 function GetPartyAssignment() return false end
 function IsPlayerSpell() return true end
+LEVELS = {}               -- unit -> level (60 unless set)
+function UnitLevel(u) return LEVELS[u] or 60 end
 function GetItemCount() return 1 end
 C_Item = { GetItemCount = function() return 1 end }
 function GetWeaponEnchantInfo() return false end
@@ -315,6 +317,35 @@ L.execute("said = nil; C_ChatInfo = { SendChatMessage = function(_, _, _, to) sa
 assert L.eval("said") == "raid2", L.eval("said")  # the tank, not the healing paladin
 L.execute("UNITBUFFS.raid2 = { { name = 'Spell25780', spellId = 25780 } }; fire('UNIT_AURA', 'raid2'); run()")
 assert L.eval("frames.RFNagWarning.shown") is False
+
+# Righteous Fury is learned at level 10: no box for a paladin below that (tank role, no role, set by hand, or you), and it starts at 10
+def rf_box(setup, cls="WARLOCK", after=""):
+    L, ns = login(cls, setup)
+    L.execute(after + "for _ = 1, 8 do tick(); run() end")
+    return L, L.eval("frames.RFNagWarning.shown") is True
+PALLY = 'GROUP = 1; CLASSES = { raid1 = "PALADIN" }; '
+for lvl, want in ((1, False), (9, False), (10, True), (60, True), (0, True), (-1, True)):  # 0 / -1: the game doesn't know the level
+    for r in ('ROLES = { raid1 = "TANK" }; ', ""):
+        assert rf_box(PALLY + r + "LEVELS = { raid1 = %d }" % lvl)[1] is want, (lvl, r)
+L, up = rf_box(PALLY + "LEVELS = { raid1 = 9 }")
+L.execute("LEVELS.raid1 = 10; for _ = 1, 4 do tick(); run() end")
+assert not up and L.eval("frames.RFNagWarning.shown") is True
+BYHAND = "UnitExists = function(u) return u == 'target' or CLASSES[u] ~= nil end; UnitName = function(u) return u == 'target' and 'raid1' or u end; SlashCmdList.RFNAG('tank'); "
+assert rf_box(PALLY + "LEVELS = { raid1 = 9 }", after=BYHAND)[1] is False
+assert rf_box(PALLY + "LEVELS = { raid1 = 10 }", after=BYHAND)[1] is True
+# a low paladin is passed over for one who has the spell, but a low paladin with the Tank role is still the tank
+two = 'GROUP = 2; CLASSES = { raid1 = "PALADIN", raid2 = "PALADIN" }; LEVELS = { raid1 = 9 }; '
+L, up = rf_box(two)
+assert up and L.eval("frames.RFNagWarning.shown") is True
+L.execute("said = nil; C_ChatInfo = { SendChatMessage = function(_, _, _, to) said = to end }; IsShiftKeyDown = function() return false end; "
+          "frames.RFNagWarning._OnMouseUp(frames.RFNagWarning, 'LeftButton')")
+assert L.eval("said") == "raid2", L.eval("said")
+assert rf_box(two + 'ROLES = { raid1 = "TANK" }')[1] is False
+# you as the paladin: quiet below 10, and at 10 until you've trained it
+ME = "GROUP = 1; IsInRaid = function() return false end; "
+assert rf_box(ME, "PALADIN")[1] is True
+assert rf_box(ME + "LEVELS = { player = 9 }", "PALADIN")[1] is False
+assert rf_box(ME + "IsPlayerSpell = function(id) return id ~= 25780 end", "PALADIN")[1] is False
 
 # proc arcs: up with one sound while the proc is on, gone when it ends, its spell ID remembered; one can be switched off alone
 L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")
