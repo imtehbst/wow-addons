@@ -15,17 +15,22 @@ NS.Register("palaura", {
 
   local plain, db = NS.plain, ctx.db
 
+  NS.PALADIN_AURAS = { -- every rank, first rank first
+    { 465, 10290, 643, 10291, 1032, 10292, 10293 }, -- Devotion
+    { 7294, 10298, 10299, 10300, 10301 },           -- Retribution
+    { 19746 },                                      -- Concentration
+    { 19876, 19895, 19896 },                        -- Shadow Resistance
+    { 19888, 19897, 19898 },                        -- Frost Resistance
+    { 19891, 19899, 19900 },                        -- Fire Resistance
+    { 20218 },                                      -- Sanctity
+  }
   local AURA_IDS, AURA_NAMES = {}, {}
-  for _, id in ipairs({ 465, 10290, 643, 10291, 1032, 10292, 10293, -- Devotion
-                        7294, 10298, 10299, 10300, 10301,           -- Retribution
-                        19746,                                      -- Concentration
-                        19876, 19895, 19896,                        -- Shadow Resistance
-                        19888, 19897, 19898,                        -- Frost Resistance
-                        19891, 19899, 19900,                        -- Fire Resistance
-                        20218 }) do                                 -- Sanctity
-    AURA_IDS[id] = true
-    local n = NS.spellName(id)
-    if n then AURA_NAMES[n] = true end
+  for _, ids in ipairs(NS.PALADIN_AURAS) do
+    for _, id in ipairs(ids) do
+      AURA_IDS[id] = true
+      local n = NS.spellName(id)
+      if n then AURA_NAMES[n] = true end
+    end
   end
 
   local function is(fn, unit) -- true / false / nil when the game won't say
@@ -69,6 +74,8 @@ NS.Register("palaura", {
     return false
   end
 
+  NS.hasPaladinAura = hasAura -- the Paladin reminder uses it for you
+
   local function knowsAura()
     if not IsPlayerSpell then return true end
     for id in pairs(AURA_IDS) do
@@ -99,6 +106,7 @@ NS.Register("palaura", {
     if not UnitExists(unit) or not isPaladin(unit) then return false end
     if is(UnitIsConnected, unit) == false or is(UnitIsDeadOrGhost, unit) then return false end
     if sameUnit(unit, "player") then
+      if NS.ownPaladinCovered and NS.ownPaladinCovered("aura") then return false end -- the Paladin reminder has it
       return not is(UnitOnTaxi, "player") and knowsAura()
     end
     return is(UnitIsVisible, unit) == true -- too far away: no buff data

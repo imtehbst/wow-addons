@@ -342,7 +342,7 @@ L.execute("said = nil; C_ChatInfo = { SendChatMessage = function(_, _, _, to) sa
 assert L.eval("said") == "raid2", L.eval("said")
 assert rf_box(two + 'ROLES = { raid1 = "TANK" }')[1] is False
 # you as the paladin: quiet below 10, and at 10 until you've trained it
-ME = "GROUP = 1; IsInRaid = function() return false end; "
+ME = "GROUP = 1; IsInRaid = function() return false end; NagsDB = { modules = { paladin = { enabled = false } } }; "
 assert rf_box(ME, "PALADIN")[1] is True
 assert rf_box(ME + "LEVELS = { player = 9 }", "PALADIN")[1] is False
 assert rf_box(ME + "IsPlayerSpell = function(id) return id ~= 25780 end", "PALADIN")[1] is False
@@ -386,6 +386,56 @@ assert not aura_box("PALADIN", "IsPlayerSpell = function() return false end")[1]
 assert not aura_box("PALADIN", "UnitOnTaxi = function() return true end")[1]()
 assert not aura_box("DRUID", "")[1]()
 
+# your own paladin: one button for Righteous Fury, aura and blessing; it casts the first missing one, alone or in a group
+def pal(setup="", hold=True):
+    L, ns = login("PALADIN", SOUNDS + "C_Item.GetItemCount = function() return 0 end; attr = {}; local cf = CreateFrame; CreateFrame = function(k, n, ...) local o = cf(k, n, ...); "
+                  "if n == 'NagsPaladinButton' then rawset(o, 'SetAttribute', function(_, a, v) attr[a] = v end); "
+                  "rawset(o, 'CreateFontString', function() lab = { SetPoint = function() end, SetText = function(_, t) lab.t = t end, GetText = function() return lab.t end }; return lab end) end return o end; " + setup)
+    if hold: L.execute(HOLD)
+    return L
+pup = lambda L: L.eval("frames.NagsPaladinButton.shown") is True
+def buffs(L, *b):
+    L.execute("BUFFS = { %s }; fire('UNIT_AURA', 'player'); run(); " % ", ".join(
+        "{ name = '%s', spellId = %d, sourceUnit = '%s', expirationTime = %s }" % x for x in b) + HOLD)
+RF, AU, BL = ("Spell25780", 25780, "player", "0"), ("Spell465", 465, "player", "0"), ("Spell19740", 19740, "player", "T + 3600")
+L = pal()
+assert pup(L) and L.eval("lab.t") == "No Righteous Fury, aura, blessing!" and L.eval("attr.spell") == "Spell25780", L.eval("lab.t")
+assert L.eval("attr.unit") == "player" and L.eval("sounds") == 1, L.eval("sounds")  # one sound for the lot, and only from this button
+assert L.eval("frames.NagsPalAuraWarning.shown") is not True
+buffs(L, RF); assert pup(L) and L.eval("lab.t") == "No aura, blessing!" and L.eval("attr.spell") == "Spell465"
+buffs(L, RF, AU); assert pup(L) and L.eval("lab.t") == "No blessing!" and L.eval("attr.spell") == "Spell19740"
+buffs(L, RF, AU, BL); assert not pup(L) and L.eval("sounds") == 1
+buffs(L, AU, BL); assert pup(L) and L.eval("lab.t") == "No Righteous Fury!" and L.eval("sounds") == 2
+# running out; someone else's blessing counts; hidden buffs are never guessed at
+buffs(L, RF, AU, ("Spell19740", 19740, "player", "T + 40")); assert pup(L) and L.eval("lab.t") == "Running low: blessing"
+buffs(L, RF, AU, ("Greater Blessing of Something", 9, "raid1", "T + 3600")); assert not pup(L)
+assert not pup(pal("C_Secrets = { ShouldAurasBeSecret = function() return true end }"))
+# it casts the aura and blessing you last used yourself; a Greater one comes back as the normal one; one you no longer know isn't tried
+L = pal()
+buffs(L, RF, ("Spell10299", 10299, "player", "0"), ("Spell25898", 25898, "player", "T + 3600"))
+buffs(L, RF, BL[:2] + ("raid1", "T + 3600")); assert L.eval("attr.spell") == "Spell7294", L.eval("attr.spell")
+buffs(L, RF, AU); assert L.eval("attr.spell") == "Spell20217", L.eval("attr.spell")
+L.execute("IsPlayerSpell = function(id) return id ~= 20217 and id ~= 25898 end; tick(); run()")
+assert L.eval("attr.spell") == "Spell19740"
+# only what you've learned: a level 1 paladin has just Devotion Aura
+L = pal("IsPlayerSpell = function(id) return id == 465 end")
+assert L.eval("lab.t") == "No aura!" and L.eval("attr.spell") == "Spell465"
+assert not pup(pal("IsPlayerSpell = function() return false end"))
+# quiet while mounted, dead or on a flight; each part can be switched off, or left out of a zone
+for off in ("MOUNTED = true", "UnitIsDeadOrGhost = function() return true end", "UnitOnTaxi = function() return true end"):
+    assert not pup(pal(off)), off
+L = pal()
+L.execute("SlashCmdList.NAGSPALADIN('rf'); " + HOLD); assert L.eval("lab.t") == "No aura, blessing!"
+L.execute("SlashCmdList.NAGSPALADIN('off'); " + HOLD); assert not pup(L)
+assert L.eval("frames.NagsPalAuraWarning.shown") is True  # switched off: the group aura box covers you again
+L = pal("NagsDB = { modules = { paladin_rf = { enabled = true, where = { dungeon = true } } } }")  # the test zone is a raid
+assert L.eval("lab.t") == "No aura, blessing!"
+# as the group's tank: this button instead of the red boxes, which take over in combat
+L = pal("GROUP = 1; IsInRaid = function() return false end")
+assert pup(L) and L.eval("frames.RFNagWarning.shown") is not True and L.eval("frames.NagsPalAuraWarning.shown") is not True
+L.execute("fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; " + HOLD)
+assert not pup(L) and L.eval("frames.RFNagWarning.shown") is True and L.eval("frames.NagsPalAuraWarning.shown") is True
+
 # proc arcs: up with one sound while the proc is on, gone when it ends, its spell ID remembered; one can be switched off alone
 L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")
 arc = lambda k: L.eval("frames.ProcPing_%s.shown" % k)
@@ -418,7 +468,7 @@ L.execute("LOGGING = true; ZONE = 'raid'; fire('ZONE_CHANGED_NEW_AREA'); run(); 
 assert L.eval("LOGGING") is True
 
 # every part listed in Nags.toc is tested above; a new one needs its own check here
-TESTED = {"thorns", "procs", "oil", "censer", "rf", "palaura", "aspect", "trueshot", "demonarmor", "combatlog"}
+TESTED = {"thorns", "procs", "oil", "censer", "rf", "palaura", "paladin", "aspect", "trueshot", "demonarmor", "combatlog"}
 parts = {f[8:-4] for f in files if f.startswith("modules/")}
 assert parts == TESTED, "no check for: " + ", ".join(sorted(parts - TESTED))
 

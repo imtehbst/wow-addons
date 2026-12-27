@@ -258,6 +258,9 @@ NS.Register("rf", {
     if not db then return end
     local tank = ctx.Allowed() and findTank() or nil
     lastTank = tank
+    if tank and NS.ownPaladinCovered and plain(UnitIsUnit(tank, "player")) and NS.ownPaladinCovered("rf") then
+      tank = nil -- that's you, and the Paladin reminder has it
+    end
     if not tank or not alive(tank) or plain(UnitIsVisible(tank)) == false then
       warn:Hide(); missingSince = nil
       if not tank then alertedFor = nil end
