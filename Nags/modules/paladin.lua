@@ -72,9 +72,37 @@ NS.Register("paladin", {
   end
 
   local RF_IDS, RF_NAMES = { [25780] = true }, { [spellName(25780) or "Righteous Fury"] = true }
-  local function isBlessing(name, id)
-    return (id and BLESSING_OF[id]) or (name and (BLESSING_OF[name] or name:find("^Blessing of") or name:find("^Greater Blessing of")))
-      and true or false
+
+  -- Protection, Freedom and Sacrifice are short: they don't count as being blessed
+  local SHORT = {}
+  for _, id in ipairs({ 1022, 5599, 10278, 1044, 6940, 20729 }) do
+    SHORT[id] = true
+    local n = spellName(id)
+    if n then SHORT[n] = true end
+  end
+  local function isBlessing(a)
+    if (a.id and BLESSING_OF[a.id]) or (a.name and BLESSING_OF[a.name]) then return true end
+    if (a.id and SHORT[a.id]) or not a.name or SHORT[a.name] then return false end
+    if not (a.name:find("^Blessing of") or a.name:find("^Greater Blessing of")) then return false end
+    if not a.source then return true end -- one Forever might add, from who knows whom
+    local ok, _, class = pcall(UnitClass, a.source)
+    return not ok or plain(class) == nil or plain(class) == "PALADIN" -- not some shrine's "Blessing of ..."
+  end
+
+  -- the longest-lasting blessing on you decides: one running out doesn't matter while another is up
+  local function blessed()
+    local c = NS.playerAuras()
+    if c.hidden then return nil end
+    local best
+    for _, a in ipairs(c.list) do
+      if isBlessing(a) then
+        local e = type(a.expires) == "number" and a.expires > 0 and a.expires or math.huge -- no timer: it just stays
+        best = math.max(best or 0, e)
+      end
+    end
+    if best then return true, best end
+    if c.unknown then return nil end
+    return false
   end
 
   -- has() -> true, expirationTime / false / nil when it can't tell;  spell() -> ID to cast, nil if you know none
@@ -86,10 +114,7 @@ NS.Register("paladin", {
       has = function() return NS.hasPaladinAura("player") end,
       spell = function() return pick(NS.PALADIN_AURAS, db.aura) end },
     { ctx = sub("paladin_blessing"), short = "blessing",
-      has = function()
-        local has, expires = NS.findPlayerBuff(isBlessing)
-        return has, expires
-      end,
+      has = blessed,
       spell = function() return pick(BLESSINGS, db.blessing) end },
   }
 
@@ -111,10 +136,11 @@ NS.Register("paladin", {
     return false
   end
 
-  -- the group warnings ask this before naming you ("rf" or "aura")
+  -- the group warnings ask this before naming you ("rf" or "aura"): yes while the button
+  -- does that job, and where you've unticked that part (you don't want to hear about it)
   function NS.ownPaladinCovered(what)
     local part = PARTS[what == "rf" and 1 or 2]
-    return ctx.Allowed() and part.ctx.Allowed() and (not InCombatLockdown() or ctx.CombatShow())
+    return ctx.Allowed() and (not part.ctx.Allowed() or not InCombatLockdown() or ctx.CombatShow())
   end
 
   -------------------------------------------------------------------------------
@@ -188,7 +214,7 @@ NS.Register("paladin", {
     if InCombatLockdown() and not ctx.CombatShow() then return end
     learn()
     local now, quiet = GetTime(), quietNow() or not ctx.Allowed()
-    local first, gone, low, ring, unsure = nil, {}, {}, false, false
+    local first, firstLow, gone, low, ring, unsure = nil, nil, {}, {}, false, false
     for _, p in ipairs(PARTS) do
       local id = not quiet and p.ctx.Allowed() and p.spell()
       local has, expires
@@ -197,7 +223,8 @@ NS.Register("paladin", {
       if id and (has == false or running) then
         p.since = p.since or now
         if now - p.since >= CONFIRM then
-          first = first or id
+          if running then firstLow = firstLow or id else first = first or id end -- missing goes before running low
+          p.shown = true
           local list = running and low or gone
           list[#list + 1] = p.short
           if not p.alerted then ring = true; p.alerted = true end
@@ -205,9 +232,12 @@ NS.Register("paladin", {
       else
         p.since = nil
         if has then p.alerted = nil end -- replay the sound next time it drops
-        if id and has == nil then unsure = true end
+        -- in a fight, "can't tell" keeps the copy up only for something it was already naming
+        if not id or has or not InCombatLockdown() then p.shown = nil
+        elseif p.shown then unsure = true end
       end
     end
+    first = first or firstLow
     if first then
       setSpell(first)
       local lines = {}

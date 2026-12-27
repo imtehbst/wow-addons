@@ -408,8 +408,27 @@ buffs(L, RF, AU, BL); assert not pup(L) and L.eval("sounds") == 1
 buffs(L, AU, BL); assert pup(L) and L.eval("lab.t") == "No Righteous Fury!" and L.eval("sounds") == 2
 # running out; someone else's blessing counts; hidden buffs are never guessed at
 buffs(L, RF, AU, ("Spell19740", 19740, "player", "T + 40")); assert pup(L) and L.eval("lab.t") == "Running low: blessing"
-buffs(L, RF, AU, ("Greater Blessing of Something", 9, "raid1", "T + 3600")); assert not pup(L)
+buffs(L, RF, AU, ("Greater Blessing of Something", 9, "player", "T + 3600")); assert not pup(L)
 assert not pup(pal("C_Secrets = { ShouldAurasBeSecret = function() return true end }"))
+# several blessings: the longest one decides; a short one or a shrine's "Blessing of ..." isn't a paladin blessing
+L = pal('CLASSES.raid1 = "PALADIN"; CLASSES.npc = "WARRIOR"')
+KINGS = ("Spell20217", 20217, "player", "T + 3000")
+buffs(L, RF, AU, ("Blessing of Freedom", 1044, "raid1", "T + 14"), KINGS); assert not pup(L)
+buffs(L, RF, AU, ("Spell19740", 19740, "raid1", "T + 40"), KINGS); assert not pup(L)
+buffs(L, RF, AU, ("Blessing of Freedom", 1044, "raid1", "T + 14")); assert L.eval("lab.t") == "No blessing!" and pup(L)
+buffs(L, RF, AU, ("Blessing of Blackfathom", 8733, "npc", "T + 3600")); assert L.eval("lab.t") == "No blessing!" and pup(L)
+# missing is cast before running low
+buffs(L, ("Spell25780", 25780, "player", "T + 40"), BL); assert L.eval("attr.spell") == "Spell465", L.eval("attr.spell")
+# the in-combat copy: goes once what it named is back, even with another paladin's aura on you (can't tell); stays while buffs are hidden
+COPY = ("HID = false; C_Secrets = { ShouldAurasBeSecret = function() return HID end }; made = {}; local cf0 = CreateFrame; "
+        "CreateFrame = function(k, n, ...) local o = cf0(k, n, ...); if k == 'Frame' and n == nil then made[#made + 1] = o end return o end; "
+        "NagsDB = { modules = { paladin = { enabled = true, where = { raid = true }, combatShow = true } } }; ")
+copy = lambda L: L.eval("(function() for _, o in ipairs(made) do if o.shown then return true end end return false end)()")
+L = pal(COPY)
+other = ("Spell465", 465, "raid2", "0")
+buffs(L, other, BL); assert pup(L) and L.eval("lab.t") == "No Righteous Fury!"
+L.execute("fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; HID = true; fire('UNIT_AURA', 'player'); " + HOLD); assert copy(L)
+L.execute("HID = false"); buffs(L, RF, other, BL); assert not copy(L)
 # it casts the aura and blessing you last used yourself; a Greater one comes back as the normal one; one you no longer know isn't tried
 L = pal()
 buffs(L, RF, ("Spell10299", 10299, "player", "0"), ("Spell25898", 25898, "player", "T + 3600"))
@@ -430,11 +449,18 @@ L.execute("SlashCmdList.NAGSPALADIN('off'); " + HOLD); assert not pup(L)
 assert L.eval("frames.NagsPalAuraWarning.shown") is True  # switched off: the group aura box covers you again
 L = pal("NagsDB = { modules = { paladin_rf = { enabled = true, where = { dungeon = true } } } }")  # the test zone is a raid
 assert L.eval("lab.t") == "No aura, blessing!"
+# a part you've unticked stays quiet in the group boxes too
+L = pal("GROUP = 1; IsInRaid = function() return false end; NagsDB = { modules = { paladin_rf = { enabled = false } } }")
+assert pup(L) and L.eval("frames.RFNagWarning.shown") is not True
 # as the group's tank: this button instead of the red boxes, which take over in combat
 L = pal("GROUP = 1; IsInRaid = function() return false end")
 assert pup(L) and L.eval("frames.RFNagWarning.shown") is not True and L.eval("frames.NagsPalAuraWarning.shown") is not True
 L.execute("fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; " + HOLD)
 assert not pup(L) and L.eval("frames.RFNagWarning.shown") is True and L.eval("frames.NagsPalAuraWarning.shown") is True
+# a second fight without an aura sounds again
+L.execute("INCOMBAT = false; fire('PLAYER_REGEN_ENABLED')"); buffs(L, RF, AU, BL); buffs(L, RF, BL)
+L.execute("sounds = 0; INCOMBAT = true; fire('PLAYER_REGEN_DISABLED'); " + HOLD)
+assert L.eval("frames.NagsPalAuraWarning.shown") is True and L.eval("sounds") == 1, L.eval("sounds")
 
 # proc arcs: up with one sound while the proc is on, gone when it ends, its spell ID remembered; one can be switched off alone
 L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")

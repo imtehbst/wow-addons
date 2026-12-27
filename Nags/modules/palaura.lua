@@ -102,19 +102,24 @@ NS.Register("palaura", {
     return ok and plain(class) == "PALADIN"
   end
 
-  local function worthChecking(unit)
-    if not UnitExists(unit) or not isPaladin(unit) then return false end
-    if is(UnitIsConnected, unit) == false or is(UnitIsDeadOrGhost, unit) then return false end
-    if sameUnit(unit, "player") then
-      if NS.ownPaladinCovered and NS.ownPaladinCovered("aura") then return false end -- the Paladin reminder has it
-      return not is(UnitOnTaxi, "player") and knowsAura()
-    end
-    return is(UnitIsVisible, unit) == true -- too far away: no buff data
-  end
+  local alerted = {} -- name -> true once the sound has played for this time
 
   local function unitName(unit, realm)
     local ok, n = pcall(realm and GetUnitName or UnitName, unit, realm)
     return ok and plain(n) or nil
+  end
+
+  local function worthChecking(unit)
+    if not UnitExists(unit) or not isPaladin(unit) then return false end
+    if is(UnitIsConnected, unit) == false or is(UnitIsDeadOrGhost, unit) then return false end
+    if sameUnit(unit, "player") then
+      if NS.ownPaladinCovered and NS.ownPaladinCovered("aura") then -- the Paladin reminder has it
+        alerted[unitName(unit, true) or unit] = nil -- so the box sounds again if it takes over in a fight
+        return false
+      end
+      return not is(UnitOnTaxi, "player") and knowsAura()
+    end
+    return is(UnitIsVisible, unit) == true -- too far away: no buff data
   end
 
   -------------------------------------------------------------------------------
@@ -190,7 +195,6 @@ NS.Register("palaura", {
 
   local CONFIRM = 2       -- "none" must hold a moment (loading screens, swapping auras)
   local since = {}        -- name -> when their aura was first seen missing
-  local alerted = {}      -- name -> true once the sound has played for this time
 
   local function update()
     if ctx.testing then return end -- held up by Test / Unlock on the options page
