@@ -173,6 +173,19 @@ for cls, button in (("HUNTER", "AspectNagButton"), ("HUNTER", "TrueshotNagButton
         L.execute("run(); for _ = 1, 4 do tick(); run() end")
         assert L.eval("frames.%s.shown" % button) is True and L.eval("labels.%s.t" % button) == words, (button, how, L.eval("labels.%s.t" % button))
 
+# the reason changes while unlocked (missing -> running low): lock shows the new words, not the ones from before
+L, ns = login("WARLOCK", LABELS)
+L.execute("for _ = 1, 4 do tick(); run() end")
+assert L.eval("labels.NagsDemonArmorButton.t") == "No Spell706!"
+L.execute('SlashCmdList.NAGS("unlock"); BUFFS = { { name = "Spell706", spellId = 706, expirationTime = T + 30 } }; fire("UNIT_AURA", "player"); tick(); run()')
+assert "(test)" in L.eval("labels.NagsDemonArmorButton.t")
+L.execute('SlashCmdList.NAGS("lock"); run()')
+assert L.eval("labels.NagsDemonArmorButton.t") == "Spell706 running low!", L.eval("labels.NagsDemonArmorButton.t")
+# a fight starting while unlocked locks it, and the words are back for the in-combat copy
+L, ns = login("HUNTER", LABELS)
+L.execute('for _ = 1, 4 do tick(); run() end; SlashCmdList.NAGS("unlock"); fire("PLAYER_REGEN_DISABLED"); INCOMBAT = true; run()')
+assert L.eval("labels.AspectNagButton.t") == "No Aspect up!", L.eval("labels.AspectNagButton.t")
+
 # druid: Test shows the Thorns button and the timer doesn't hide it while held
 L, ns = login("DRUID")
 L.execute('SlashCmdList.NAGS("unlock")')
