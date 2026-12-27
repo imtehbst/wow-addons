@@ -12,6 +12,7 @@ NS.Register("rf", {
   --   1. the player you set with /rfnag tank (target them first)
   --   2. a paladin whose group role is Tank
   --   3. if no paladin has a role set: any paladin in the group
+  -- A paladin too low to know Righteous Fury (below level 10) is never warned about.
   --
   -- Forever hides other players' buffs from addons at times (in dungeons especially).
   --   Buffs readable -> red "No Righteous Fury" box + sound when it's missing.
@@ -88,16 +89,32 @@ NS.Register("rf", {
     return r
   end
 
+  -- Paladins train Righteous Fury at level 10; before that there's nothing to warn about.
+  local RF_LEVEL = 10
+  local function tooLow(unit)
+    if not isPaladin(unit) then return false end
+    local ok, lvl = pcall(UnitLevel, unit)
+    lvl = ok and plain(lvl) or nil
+    if lvl and lvl > 0 and lvl < RF_LEVEL then return true end -- 0 / -1: the game doesn't know it
+    if IsPlayerSpell and plain(UnitIsUnit(unit, "player")) then -- you: high enough, but not trained yet
+      for id in pairs(RF_IDS) do
+        if IsPlayerSpell(id) then return false end
+      end
+      return true
+    end
+    return false
+  end
+
   local function findTank()
     local units, paladins, anyRole = groupUnits(), {}, false
     for _, u in ipairs(units) do
       if UnitExists(u) then
-        if db.tank and unitName(u) == db.tank then return u end
+        if db.tank and unitName(u) == db.tank then return not tooLow(u) and u or nil end
         if isPaladin(u) then
           local r = role(u)
-          if r == "TANK" then return u end
+          if r == "TANK" then return not tooLow(u) and u or nil end
           if r then anyRole = true end
-          paladins[#paladins + 1] = u
+          if not tooLow(u) then paladins[#paladins + 1] = u end
         end
       end
     end
@@ -241,6 +258,9 @@ NS.Register("rf", {
     if not db then return end
     local tank = ctx.Allowed() and findTank() or nil
     lastTank = tank
+    if tank and NS.ownPaladinCovered and plain(UnitIsUnit(tank, "player")) and NS.ownPaladinCovered("rf") then
+      tank = nil -- that's you, and the Paladin reminder has it
+    end
     if not tank or not alive(tank) or plain(UnitIsVisible(tank)) == false then
       warn:Hide(); missingSince = nil
       if not tank then alertedFor = nil end
