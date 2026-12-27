@@ -148,6 +148,44 @@ for cls in ("DRUID", "HUNTER", "PALADIN", "WARLOCK"):
     # a held test button isn't hidden by the shared timer
     L.execute("printed = {}")
 
+# after a test (or two in a row, or unlock and lock) the real reminder has its own words back, not "... (test)"
+LABELS = """labels = {}; local cf = CreateFrame
+CreateFrame = function(k, n, ...)
+  local o = cf(k, n, ...)
+  if n then rawset(o, "CreateFontString", function()
+    local l = { SetPoint = function() end }
+    l.SetText = function(_, t) l.t = t end; l.GetText = function() return l.t end
+    labels[n] = l
+    return l
+  end) end
+  return o
+end"""
+for cls, button in (("HUNTER", "AspectNagButton"), ("HUNTER", "TrueshotNagButton"), ("PALADIN", "CenserNagButton"),
+                    ("WARLOCK", "NagsDemonArmorButton")):
+    L, ns = login(cls, LABELS)
+    L.execute("for _ = 1, 4 do tick(); run() end")
+    words = L.eval("labels.%s.t" % button)
+    assert words and "(test)" not in words, (button, words)
+    for how in ('SlashCmdList.NAGS("test")', 'SlashCmdList.NAGS("test"); SlashCmdList.NAGS("test")',
+                'SlashCmdList.NAGS("unlock"); SlashCmdList.NAGS("lock")'):
+        L.execute(how)
+        if "unlock" not in how: assert "(test)" in L.eval("labels.%s.t" % button), (button, how)
+        L.execute("run(); for _ = 1, 4 do tick(); run() end")
+        assert L.eval("frames.%s.shown" % button) is True and L.eval("labels.%s.t" % button) == words, (button, how, L.eval("labels.%s.t" % button))
+
+# the reason changes while unlocked (missing -> running low): lock shows the new words, not the ones from before
+L, ns = login("WARLOCK", LABELS)
+L.execute("for _ = 1, 4 do tick(); run() end")
+assert L.eval("labels.NagsDemonArmorButton.t") == "No Spell706!"
+L.execute('SlashCmdList.NAGS("unlock"); BUFFS = { { name = "Spell706", spellId = 706, expirationTime = T + 30 } }; fire("UNIT_AURA", "player"); tick(); run()')
+assert "(test)" in L.eval("labels.NagsDemonArmorButton.t")
+L.execute('SlashCmdList.NAGS("lock"); run()')
+assert L.eval("labels.NagsDemonArmorButton.t") == "Spell706 running low!", L.eval("labels.NagsDemonArmorButton.t")
+# a fight starting while unlocked locks it, and the words are back for the in-combat copy
+L, ns = login("HUNTER", LABELS)
+L.execute('for _ = 1, 4 do tick(); run() end; SlashCmdList.NAGS("unlock"); fire("PLAYER_REGEN_DISABLED"); INCOMBAT = true; run()')
+assert L.eval("labels.AspectNagButton.t") == "No Aspect up!", L.eval("labels.AspectNagButton.t")
+
 # druid: Test shows the Thorns button and the timer doesn't hide it while held
 L, ns = login("DRUID")
 L.execute('SlashCmdList.NAGS("unlock")')

@@ -331,11 +331,13 @@ function NS.HoldButton(ctx, btn, label, text, seconds, done)
   if ctx.release then ctx.release() end
   local token = {}
   ctx.testing = token
+  local before = label and label:GetText() -- some modules only set their text once, at login
   if label and text then label:SetText(text) end
   btn:Show()
   ctx.release = function()
     if ctx.testing ~= token then return end
     ctx.testing, ctx.release = nil, nil
+    if label and text then label:SetText(before or "") end
     if not InCombatLockdown() then btn:Hide() end
     if done then done() end
   end
