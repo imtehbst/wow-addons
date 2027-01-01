@@ -284,6 +284,14 @@ assert up() is False
 L, up = thorns_fight()
 L.execute("local un = UnitName; UnitName = function(u) if u == 'raid1' then return 'Healer' end return un(u) end; CLASSES.raid1 = 'PRIEST'; tick(); run()")
 assert up() is False
+# Thorns seen running low, then the buffs are hidden (a dungeon, a fight): casting it again ends the reminder at once,
+# not when the old one would have run out
+L, ns = login("DRUID", 'HID = false; C_Secrets = { ShouldAurasBeSecret = function() return HID end }; GROUP = 2; CLASSES = { raid1 = "WARRIOR", raid2 = "PRIEST" }; '
+              'ROLES = { raid1 = "TANK" }; UNITBUFFS.raid1 = { { name = "Spell467", spellId = 467, expirationTime = T + 29 } }')
+L.execute("tick(); run(); HID = true; tick(); run()")
+assert L.eval("frames.ThornsNagButton.shown") is True
+L.execute("fire('UNIT_SPELLCAST_SENT', 'player', 'raid1 Second', 'g1', 467); fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'g1', 467); tick(); run()")
+assert L.eval("frames.ThornsNagButton.shown") is False
 # two tanks: one out of range must not hide the reminder for the one next to you
 L, ns = login("DRUID", 'GROUP = 2; CLASSES = { raid1 = "WARRIOR", raid2 = "WARRIOR" }; ROLES = { raid1 = "TANK", raid2 = "TANK" }; '
               'C_Spell.IsSpellInRange = function(_, u) return u ~= "raid1" end')

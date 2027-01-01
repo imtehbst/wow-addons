@@ -311,6 +311,7 @@ NS.Register("thorns", {
   for n, t in pairs(lastCast) do -- drop old entries (and any from before this format)
     if type(t) ~= "number" or time() - t > 600 or t > time() then lastCast[n] = nil end
   end
+  local seenUntil = {}   -- tank name -> expirationTime of Thorns we last saw on them (any caster)
   local pending          -- the Thorns cast in flight: { target, guid, at }
   local buttonUnit       -- who the Thorns button last pointed at
 
@@ -329,7 +330,9 @@ NS.Register("thorns", {
 
   local function remember(target)
     if type(target) ~= "string" or target == "" then return false end
-    lastCast[(target:match("^([^%-%s]+)") or target)] = time() -- first name only, as UnitName gives it: drop any surname or "-Realm"
+    local name = target:match("^([^%-%s]+)") or target -- first name only, as UnitName gives it: drop any surname or "-Realm"
+    lastCast[name] = time()
+    seenUntil[name] = nil -- that end time was the old Thorns'
     return true
   end
 
@@ -368,8 +371,6 @@ NS.Register("thorns", {
   end)
 
   -- "missing", "low" or nil, from your own casts only
-  local seenUntil = {} -- tank name -> expirationTime of Thorns we last saw on them (any caster)
-
   local function fromOwnCasts(name)
     local seen = name and seenUntil[name]
     if seen then
