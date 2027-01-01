@@ -225,4 +225,12 @@ for folded in (True, False):
     expect("text still loading: not sure yet " + when, g.tip(105), "Check yourself")
     lua.execute('GetQuestLogLeaderBoard = realBoard; settle(); fire("QUEST_LOG_UPDATE")')
     expect("text loaded: the verdict corrects itself " + when, g.tip(105), "Keep")
+# an item whose name hasn't reached the game yet can't be matched to your quests: never "delete" it
+lua.execute('''
+  GetQuestLogLeaderBoard = function() return "", "item", false end
+  C_Container.GetContainerItemInfo = function(b, s) local i = bags[b][s]; return i and { itemID = i.id, stackCount = 1, hyperlink = i.id ~= 106 and "|Hitem:" .. i.id .. "|h[]|h" or nil } end
+  names = {}
+''')
+expect("name still loading: not listed under DELETE", g.check().split("CHECK YOURSELF")[0], "(0)")
+expect("name still loading: says so", g.check(), "name hasn't loaded")
 sys.exit(1 if fails else 0)

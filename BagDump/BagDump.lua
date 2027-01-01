@@ -388,8 +388,9 @@ local function decide(db, log, itemID, name, startsQuest)
 end
 
 -- never say an item isn't needed while part of the quest log is still loading
-local function verdictFor(db, log, ...)
-  local v, why, questsDone = decide(db, log, ...)
+local function verdictFor(db, log, itemID, name, startsQuest)
+  local v, why, questsDone = decide(db, log, itemID, name, startsQuest)
+  if v == "DELETE" and not (name and name ~= "") then return "CHECK", "its name hasn't loaded yet, try again in a moment" end
   if v == "DELETE" and log[3] then return "CHECK", "your quest log is still loading, try again in a moment" end
   return v, why, questsDone
 end
@@ -424,10 +425,10 @@ local function buildCheck()
         local okQ, isQuestItem, startsQuest = pcall(slotQuestInfo, bag, slot)
         if (okQ and isQuestItem) or (okQ and startsQuest and startsQuest ~= 0) or isQuestItemID(itemID) then
           seen[itemID] = true
-          local name = GetItemInfoFn(itemID) or (link and link:match("%[(.-)%]")) or ("item " .. itemID)
+          local name = GetItemInfoFn(itemID) or (link and link:match("%[(.+)%]"))
           local v, why = verdictFor(db, log, itemID, name, okQ and startsQuest or nil)
           local g = groups[v]
-          g[#g + 1] = string.format("%s (%d) - %s", name, itemID, why)
+          g[#g + 1] = string.format("%s (%d) - %s", name or "(name not loaded)", itemID, why)
         end
       end
     end

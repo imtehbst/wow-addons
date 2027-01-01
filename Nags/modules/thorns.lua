@@ -72,6 +72,12 @@ NS.Register("thorns", {
 
   local REFRESH = 30 -- remind again when Thorns has less than this many seconds left
 
+  local function knowsThorns() -- learned at level 6
+    if not IsPlayerSpell then return true end -- can't check: assume yes
+    for id in pairs(THORNS_IDS) do if IsPlayerSpell(id) then return true end end
+    return false
+  end
+
   local db = ctx.db
   local ccCtx = ctx.info.subs[1].ctx -- the Clearcasting alert's own on/off and zone/combat boxes
 
@@ -460,17 +466,7 @@ NS.Register("thorns", {
   label:SetPoint("TOP", btn, "BOTTOM", 0, -4)
 
   -- Shift-drag to move it
-  btn:SetMovable(true)
-  btn:SetClampedToScreen(true)
-  btn:RegisterForDrag("LeftButton")
-  btn:SetScript("OnDragStart", function(self)
-    if IsShiftKeyDown() and not InCombatLockdown() then self:StartMoving() end
-  end)
-  btn:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rp, x, y = self:GetPoint()
-    db.point = { p, rp, x, y }
-  end)
+  NS.ShiftDrag(btn, db)
 
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -481,13 +477,7 @@ NS.Register("thorns", {
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  local function placeButton()
-    if InCombatLockdown() then return end
-    btn:ClearAllPoints()
-    local pt = db.point
-    if pt then btn:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
-    else btn:SetPoint("CENTER", UIParent, "CENTER", 0, 180) end
-  end
+  local function placeButton() NS.PlaceButton(btn, db, 0, 180) end
 
   -------------------------------------------------------------------------------
   -- Updating
@@ -499,7 +489,7 @@ NS.Register("thorns", {
     if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
     local unit, why
-    if ctx.Allowed() then unit, why = tankNeedingThorns() end
+    if ctx.Allowed() and knowsThorns() then unit, why = tankNeedingThorns() end
     if unit and inThornsRange(unit) == false then
       -- tank still needs Thorns but is too far away: hide, and don't replay the
       -- sound when they come back in range
@@ -601,7 +591,7 @@ NS.Register("thorns", {
   fade:SetToAlpha(0.45)
   fade:SetDuration(0.5)
 
-  local ccActive, ccExpires, ccMoving = false, nil, false
+  local ccActive, ccExpires, ccMoving, ccTesting = false, nil, false, false
   local ccContainer -- Blizzard aura container, set up by buildCCContainer below
   local updateCC -- defined below
 
@@ -653,7 +643,7 @@ NS.Register("thorns", {
   end
 
   updateCC = function()
-    if ccMoving then return end
+    if ccMoving or ccTesting then return end -- any buff change would cut a test short
     if ccContainer then
       local on = ccCtx.Allowed()
       pcall(ccContainer.SetEnabled, ccContainer, on)
@@ -681,7 +671,7 @@ NS.Register("thorns", {
   end
 
   local function moveCC()
-    ccMoving = not ccMoving
+    ccMoving, ccTesting = not ccMoving, false
     if ccMoving then
       cc:EnableMouse(true)
       ccExpires = nil
@@ -700,9 +690,10 @@ NS.Register("thorns", {
 
   local function testCC()
     if ccMoving then return end
-    ccActive = true
+    ccActive, ccTesting = true, true
     showCC(GetTime() + 5, true)
     C_Timer.After(5.2, function()
+      ccTesting = false
       if ccMoving then return end
       ccActive = false
       hideCC()

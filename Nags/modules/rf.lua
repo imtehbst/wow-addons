@@ -248,7 +248,7 @@ NS.Register("rf", {
   -------------------------------------------------------------------------------
 
   local alertedFor
-  local missingSince
+  local missingSince, missingFor -- since when, and who
   local CONFIRM = 2 -- the "missing" reading must hold a moment (loading screens, joining)
 
   local lastTank -- the tank unit from the last check; only their buff changes matter
@@ -271,6 +271,9 @@ NS.Register("rf", {
     if has == true then
       warn:Hide(); missingSince = nil; alertedFor = nil
       return
+    end
+    if missingFor ~= name then -- someone else is the tank now: theirs must hold a moment too
+      warn:Hide(); missingSince = nil; missingFor = name
     end
     missingSince = missingSince or GetTime()
     if GetTime() - missingSince < CONFIRM then return end
@@ -305,7 +308,7 @@ NS.Register("rf", {
     do
       -- only the paladin tank's buffs matter (the shared 1 s check covers the rest)
       if event == "UNIT_AURA" and (not lastTank or arg1 ~= lastTank) then return end
-      containerUnit = (event == "GROUP_ROSTER_UPDATE") and nil or containerUnit -- unit tokens shift on roster changes
+      if event == "GROUP_ROSTER_UPDATE" then containerUnit = nil end -- unit tokens shift on roster changes
       queueUpdate()
     end
   end)

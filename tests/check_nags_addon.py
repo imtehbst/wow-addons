@@ -578,6 +578,78 @@ assert L.eval("LOGGING") is False
 L.execute("LOGGING = true; ZONE = 'raid'; fire('ZONE_CHANGED_NEW_AREA'); run(); ZONE = 'none'; fire('ZONE_CHANGED_NEW_AREA'); run()")
 assert L.eval("LOGGING") is True
 
+# --- deep review, Jan 1, 2027: each of these failed before its fix
+SHIFT = "IsShiftKeyDown = function() return true end; "
+FIGHT = "fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; "
+# a button being dragged when a fight starts: the drag ends before the lock (the game refuses it after), and the new spot is kept
+DRAGGED = [("DRUID", "ThornsNagButton", "thorns"), ("DRUID", "OilNagButton", "oil"), ("HUNTER", "AspectNagButton", "aspect"), ("HUNTER", "TrueshotNagButton", "trueshot"),
+           ("PALADIN", "CenserNagButton", "censer"), ("PALADIN", "NagsPaladinButton", "paladin"), ("WARLOCK", "NagsDemonArmorButton", "demonarmor")]
+for cls, button, key in DRAGGED:
+    L, ns = login(cls, SHIFT)
+    L.execute("b = frames.%s; stops = {}; rawset(b, 'StopMovingOrSizing', function() stops[#stops + 1] = INCOMBAT and 'blocked' or 'ok' end); "
+              "b._OnDragStart(b); %s b._OnDragStop(b)" % (button, FIGHT))
+    assert L.eval("table.concat(stops, ',')") == "ok", (button, L.eval("table.concat(stops, ',')"))
+    assert L.eval("NagsDB.data.%s.point" % key) is not None, button
+# "reset" typed mid-fight: the button goes back to its spot when the fight ends
+L, ns = login("DRUID")
+L.execute("moved = 0; rawset(frames.ThornsNagButton, 'SetPoint', function() moved = moved + 1 end); " + FIGHT + "SlashCmdList.THORNSNAG('reset')")
+assert L.eval("moved") == 0
+L.execute("INCOMBAT = false; fire('PLAYER_REGEN_ENABLED'); fire('PLAYER_REGEN_ENABLED')")
+assert L.eval("moved") == 1, L.eval("moved")
+# /reload in the middle of a fight: the in-combat copy still gets a size and a place
+ON = "NagsDB = { modules = { %s = { enabled = true, where = { raid = true }, combatShow = true } } }; "
+SIZED = ("made = {}; local cf = CreateFrame; CreateFrame = function(k, n, ...) local o = cf(k, n, ...); if k == 'Frame' and n == nil then made[#made + 1] = o; "
+         "rawset(o, 'SetSize', function() o.sized = true end) end return o end; ")
+L, ns = login("WARLOCK", SIZED + ON % "demonarmor" + "INCOMBAT = true")
+L.execute(HOLD)
+assert L.eval("(function() for _, o in ipairs(made) do if o.shown then return o.sized end end end)()") is True
+# dying (or mounting) mid-fight takes the in-combat copy away, as it does for Aspect, though your buffs are hidden
+for cls, key, setup, ends in (("HUNTER", "trueshot", "", ("UnitIsDeadOrGhost = function() return true end", "MOUNTED = true")),
+                              ("HUNTER", "aspect", "", ("UnitIsDeadOrGhost = function() return true end", "MOUNTED = true")),
+                              ("MAGE", "censer", "", ("UnitIsDeadOrGhost = function() return true end",))):
+    for end in ends:
+        off = "".join("%s = { enabled = false }, " % f[8:-4] for f in files if f.startswith("modules/") and f[8:-4] != key)
+        L, ns = login(cls, "HID = false; C_Secrets = { ShouldAurasBeSecret = function() return HID end }; " + SIZED + ON % key + "for k, v in pairs({ %s }) do NagsDB.modules[k] = v end" % off)
+        L.execute(HOLD + "; " + FIGHT + "HID = true; fire('UNIT_AURA', 'player'); " + HOLD)
+        assert copy(L), key
+        L.execute(end + "; " + HOLD)
+        assert not copy(L), (key, end)
+# a druid too low to know Thorns (level 6) isn't told to cast it
+TANK = 'GROUP = 1; CLASSES = { raid1 = "WARRIOR" }; ROLES = { raid1 = "TANK" }; '
+for known, want in (("true", True), ("false", False)):
+    L, ns = login("DRUID", TANK + "IsPlayerSpell = function() return %s end" % known)
+    L.execute(HOLD)
+    assert (L.eval("frames.ThornsNagButton.shown") is True) is want, known
+# the tank changes: the new one's Righteous Fury must be seen missing for a moment too, not flagged on the first look
+L, ns = login("WARLOCK", two + 'ROLES = { raid1 = "TANK" }')
+L.execute(HOLD)
+assert L.eval("frames.RFNagWarning.shown") is True
+L.execute("ROLES = { raid2 = 'TANK' }; fire('GROUP_ROSTER_UPDATE'); run()")
+assert L.eval("frames.RFNagWarning.shown") is False
+L.execute(HOLD)
+assert L.eval("frames.RFNagWarning.shown") is True
+# the game's own cover for the Righteous Fury box is pointed again after a roster change (raid1 can be someone else now)
+L, ns = login("WARLOCK", PALLY + "aimed = 0; C_XMLUtil = { GetTemplateInfo = function() return {} end }; local cf = CreateFrame; CreateFrame = function(k, n, ...) local o = cf(k, n, ...); "
+              "if n == 'RFNagContainer' then rawset(o, 'SetUnit', function() aimed = aimed + 1 end); rawset(o, 'AddAuraSlot', function() end) end "
+              "if n == 'RFNagWarning' then rawset(o, 'GetFrameLevel', function() return 1 end) end return o end")
+L.execute(HOLD)
+assert L.eval("aimed") == 1, L.eval("aimed")
+L.execute("fire('GROUP_ROSTER_UPDATE'); run(); " + HOLD)
+assert L.eval("aimed") == 2, L.eval("aimed")
+# a test isn't cut short by a buff changing (or by the shorter arc burning out), and still ends by itself
+L, ns = login("PRIEST")
+L.execute("timers = {}; SlashCmdList.PROCPING('test'); held = timers; timers = {}; fire('UNIT_AURA', 'player')")
+assert arc("insight") is True and arc("bluedragon") is True
+L.execute("T = T + 11; frames.ProcPing_insight._OnUpdate()")
+assert arc("insight") is False and arc("bluedragon") is True
+L.execute("timers = held; run()")
+assert arc("bluedragon") is False
+L, ns = login("DRUID")
+L.execute("timers = {}; SlashCmdList.THORNSNAG('ooc test'); held = timers; timers = {}; fire('UNIT_AURA', 'player')")
+assert L.eval("frames.ThornsNagClearcasting.shown") is True
+L.execute("timers = held; run()")
+assert L.eval("frames.ThornsNagClearcasting.shown") is False
+
 # every part listed in Nags.toc is tested above; a new one needs its own check here
 TESTED = {"thorns", "procs", "oil", "censer", "rf", "palaura", "paladin", "aspect", "trueshot", "demonarmor", "combatlog"}
 parts = {f[8:-4] for f in files if f.startswith("modules/")}

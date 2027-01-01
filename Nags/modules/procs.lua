@@ -270,6 +270,7 @@ NS.Register("procs", {
       local left = p.endsAt - GetTime()
       f.v:SetLeft(math.max(0, left))
       if left <= 0 then -- burned out: the procs have a fixed length
+        p.testing = nil
         hideFrame(p)
         if p.active then p.burned = true end -- a real proc, not /procping test
         p.active = false
@@ -381,7 +382,7 @@ NS.Register("procs", {
       end
       if not on then
         p.active = false
-        hideFrame(p)
+        if not p.testing then hideFrame(p) end
       else
         local has, exp = findProc(p)
         -- burned out, but the game hasn't dropped the buff yet: don't show it (and play its sound) again.
@@ -400,7 +401,7 @@ NS.Register("procs", {
           p.active = true
         elseif has == false then
           p.active = false
-          hideFrame(p)
+          if not p.testing then hideFrame(p) end -- any buff change would cut a test short
         end
         -- has == nil (in combat): leave things as they are; the container handles it
       end
@@ -410,6 +411,7 @@ NS.Register("procs", {
   local function setMoving(on)
     moving = on
     for _, p in ipairs(PROCS) do
+      p.testing = nil
       local f = p.frame
       f:EnableMouse(on)
       f:EnableMouseWheel(on)
@@ -436,12 +438,14 @@ NS.Register("procs", {
     if moving then return end
     for _, p in ipairs(PROCS) do
       p.lastSound = nil
+      p.testing = true
       showFrame(p, GetTime() + p.duration)
       playProcSound(p)
     end
     C_Timer.After(PROCS[2].duration + 0.2, function()
       if moving then return end
       for _, p in ipairs(PROCS) do
+        p.testing = nil
         hideFrame(p)
         p.active = false
       end
