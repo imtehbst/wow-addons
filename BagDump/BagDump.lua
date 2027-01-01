@@ -299,20 +299,25 @@ local function questName(db, questID)
   return (type(n) == "string" and n ~= "") and n or ("quest " .. questID)
 end
 
--- what your quest log currently asks for: quest IDs, and objective text (lower case)
+-- what your quest log currently asks for: quest IDs, objective text (lower case), and
+-- true if some of that text hasn't reached the game yet (it reads " : 0/1" with no name)
 local function readQuestLog()
-  local inLog, objectives = {}, {}
+  local inLog, objectives, partial = {}, {}, nil
+  local function add(text)
+    if text:find("^%s*:") then partial = true end
+    objectives[#objectives + 1] = text:lower()
+  end
   local function addObjectives(index, questID)
     if questID and C_QuestLog and C_QuestLog.GetQuestObjectives then
       local ok, objs = pcall(C_QuestLog.GetQuestObjectives, questID)
       if ok and type(objs) == "table" then
-        for _, o in ipairs(objs) do if o.text then objectives[#objectives + 1] = o.text:lower() end end
+        for _, o in ipairs(objs) do if o.text then add(o.text) end end
       end
     end
     if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard and index then
       for j = 1, (GetNumQuestLeaderBoards(index) or 0) do
         local text = GetQuestLogLeaderBoard(j, index)
-        if text then objectives[#objectives + 1] = text:lower() end
+        if text then add(text) end
       end
     end
   end
@@ -335,7 +340,8 @@ local function readQuestLog()
       end
     end
   end
-  return inLog, objectives
+  if partial then logLook = nil end -- the next quest log update must read it again
+  return inLog, objectives, partial
 end
 
 local function logNeedsName(objectives, name)
@@ -348,7 +354,7 @@ local function logNeedsName(objectives, name)
 end
 
 -- verdict for one quest item: "DELETE", "KEEP" or "CHECK", plus a reason (and true if DELETE is because its quests are done)
-local function verdictFor(db, log, itemID, name, startsQuest)
+local function decide(db, log, itemID, name, startsQuest)
   local inLog, objectives = log[1], log[2]
   if logNeedsName(objectives, name) then return "KEEP", "a quest in your log needs it" end
 
@@ -379,6 +385,13 @@ local function verdictFor(db, log, itemID, name, startsQuest)
   end
   if #open == 0 then return "DELETE", "already done: " .. table.concat(done, ", "), true end
   return "CHECK", "for " .. table.concat(open, ", ") .. ", which you haven't done or picked up (could be repeatable)"
+end
+
+-- never say an item isn't needed while part of the quest log is still loading
+local function verdictFor(db, log, ...)
+  local v, why, questsDone = decide(db, log, ...)
+  if v == "DELETE" and log[3] then return "CHECK", "your quest log is still loading, try again in a moment" end
+  return v, why, questsDone
 end
 
 local function isQuestItemID(itemID)

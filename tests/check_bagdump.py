@@ -209,4 +209,20 @@ expect("nothing collapsed: no folding at all", "folds: %s." % g.folds, "folds: 0
 lua, g = zones("broken = true; print = function() end")
 g.dump()
 expect("zones are closed again even if the read fails", g.state(), "+-+-")
+
+# objective text that hasn't loaded yet (" : 0/1") must not leave a wrong "Not needed" behind
+for folded in (True, False):
+    lua, g = zones("" if folded else "for _, z in ipairs(ZONES) do z.shut = nil end")
+    when = "(a zone collapsed)" if folded else "(no zone collapsed)"
+    lua.execute('''
+      Questie = { started = true }
+      QuestieLoader = { ImportModule = function() return {
+        QueryItemSingle = function(_, key) return key == "name" and "Known" or nil end,
+        QueryQuestSingle = function(_, key) return key == "name" and "Known" or nil end } end }
+      realBoard = GetQuestLogLeaderBoard
+      GetQuestLogLeaderBoard = function() return " : 0/1", "item", false end
+    ''')
+    expect("text still loading: not sure yet " + when, g.tip(105), "Check yourself")
+    lua.execute('GetQuestLogLeaderBoard = realBoard; settle(); fire("QUEST_LOG_UPDATE")')
+    expect("text loaded: the verdict corrects itself " + when, g.tip(105), "Keep")
 sys.exit(1 if fails else 0)
