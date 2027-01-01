@@ -6,7 +6,7 @@ NS.Register("paladin", {
   class = "PALADIN",
   subs = {
     { key = "paladin_rf", title = "   Righteous Fury", note = "part of the Paladin reminder",
-      desc = "Untick a zone if you don't tank there." },
+      desc = "Left out while your group role is Healer or Damage. Untick a zone if you don't tank there." },
     { key = "paladin_aura", title = "   Aura", note = "part of the Paladin reminder",
       desc = "Casts the aura you last had on (Devotion Aura to start with)." },
     { key = "paladin_blessing", title = "   Blessing", note = "part of the Paladin reminder",
@@ -105,9 +105,18 @@ NS.Register("paladin", {
     return false
   end
 
-  -- has() -> true, expirationTime / false / nil when it can't tell;  spell() -> ID to cast, nil if you know none
+  -- your group role is healer or damage: Righteous Fury would only pull threat onto you
+  local function notTanking()
+    if not UnitGroupRolesAssigned then return false end
+    local ok, role = pcall(UnitGroupRolesAssigned, "player")
+    role = ok and plain(role) or nil
+    return role == "HEALER" or role == "DAMAGER"
+  end
+
+  -- has() -> true, expirationTime / false / nil when it can't tell;  spell() -> ID to cast, nil if you know none;
+  -- skip() -> true while it isn't your job
   local PARTS = {
-    { ctx = sub("paladin_rf"), short = "Righteous Fury",
+    { ctx = sub("paladin_rf"), short = "Righteous Fury", skip = notTanking,
       has = function() return NS.hasPlayerBuff(RF_IDS, RF_NAMES) end,
       spell = function() return knows({ 25780 }) and 25780 or nil end },
     { ctx = sub("paladin_aura"), short = "aura",
@@ -137,10 +146,14 @@ NS.Register("paladin", {
   end
 
   -- the group warnings ask this before naming you ("rf" or "aura"): yes while the button
-  -- does that job, and where you've unticked that part (you don't want to hear about it)
+  -- does that job, and where you've unticked that part (you don't want to hear about it).
+  -- Not while your role makes the button skip it: if you're the tank set by hand, the box has to speak up
   function NS.ownPaladinCovered(what)
     local part = PARTS[what == "rf" and 1 or 2]
-    return ctx.Allowed() and (not part.ctx.Allowed() or not InCombatLockdown() or ctx.CombatShow())
+    if not ctx.Allowed() then return false end
+    if not part.ctx.Allowed() then return true end
+    if part.skip and part.skip() then return false end
+    return not InCombatLockdown() or ctx.CombatShow()
   end
 
   -------------------------------------------------------------------------------
@@ -216,7 +229,7 @@ NS.Register("paladin", {
     local now, quiet = GetTime(), quietNow() or not ctx.Allowed()
     local first, firstLow, gone, low, ring, unsure = nil, nil, {}, {}, false, false
     for _, p in ipairs(PARTS) do
-      local id = not quiet and p.ctx.Allowed() and p.spell()
+      local id = not quiet and p.ctx.Allowed() and not (p.skip and p.skip()) and p.spell()
       local has, expires
       if id then has, expires = p.has() end
       local running = has and type(expires) == "number" and expires > 0 and expires - now < REFRESH
@@ -287,9 +300,11 @@ NS.Register("paladin", {
       say("Reminder " .. (ctx.IsEnabled() and "on" or "off") .. ", sound " .. ((db.sound ~= false) and "on" or "off") .. ".")
       for _, p in ipairs(PARTS) do
         local id, has = p.spell(), p.has()
+        local skipped = id and p.skip and p.skip()
         say(p.short .. ": " .. (not p.ctx.IsEnabled() and "reminder off" or not id and "not learned yet"
+          or skipped and "left out, your group role is healer or damage"
           or (has and "up") or (has == false and "missing") or "can't tell (buffs hidden, or it's another paladin's)")
-          .. (id and (". Button casts " .. (spellName(id) or "?")) or "") .. ".")
+          .. (id and not skipped and (". Button casts " .. (spellName(id) or "?")) or "") .. ".")
       end
       say("/palnag on|off   /palnag rf|aura|blessing   /palnag sound   /palnag reset   (shift-drag the button to move it)")
     end

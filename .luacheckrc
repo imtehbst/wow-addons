@@ -6,6 +6,7 @@ globals = { "NagsDB", "BagDump", "SlashCmdList", "SLASH_*" }
 read_globals = {
   "BANK_CONTAINER", "C_AddOns", "C_ChatInfo", "C_Container", "C_Item", "C_QuestLog", "C_Secrets",
   "C_Spell", "C_Timer", "C_UnitAuras", "C_XMLUtil", "C_CVar", "C_DurationUtil", "ChatFontNormal",
+  "CollapseQuestHeader",
   "CheckInteractDistance", "CreateColor", "CreateFrame", "DisableAddOn", "Enum", "ExpandQuestHeader",
   "GameTooltip", "GetBuildInfo", "GetContainerItemInfo", "GetContainerItemQuestInfo",
   "GetContainerNumSlots", "GetInventoryItemID", "GetItemCount", "GetItemInfo", "GetItemInfoInstant",

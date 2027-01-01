@@ -211,7 +211,9 @@ NS.Register("demonarmor", {
       local has, expires = armorBuff()
       local state = (has == true and "yes") or (has == false and "no") or "can't tell (buffs hidden)"
       if has and type(expires) == "number" and expires > 0 then
-        state = state .. string.format(" (%d min left)", math.ceil((expires - GetTime()) / 60))
+        local left = math.max(0, expires - GetTime())
+        state = state .. (left < 120 and string.format(" (%d sec left)", math.ceil(left))
+          or string.format(" (%d min left)", math.ceil(left / 60)))
       end
       say("Reminder " .. (ctx.IsEnabled() and "on" or "off") .. ", sound " .. ((db.sound ~= false) and "on" or "off")
         .. ". Armor up right now: " .. state .. ". Button casts: " .. spell .. ".")

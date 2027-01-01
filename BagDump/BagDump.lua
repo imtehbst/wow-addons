@@ -81,6 +81,51 @@ local function dumpBag(lines, bag, label)
   return true
 end
 
+-- The game leaves quests in collapsed zones out of the list. Runs read() with every zone open,
+-- then closes the ones that were closed (one at a time, bottom up, so the rows above don't move).
+-- Opening and closing zones makes the game say the quest log changed: see logChanged below.
+local reading = false
+local logLook -- how the log looked when we had closed the zones again; nil if nothing was collapsed
+
+local function isCollapsedZone(i)
+  local title, _, _, isHeader, isCollapsed = GetQuestLogTitle(i)
+  if title and isHeader and isCollapsed and isCollapsed ~= 0 then return title end
+end
+
+local function lookOfLog()
+  local n, quests = GetNumQuestLogEntries()
+  local t = { tostring(n), tostring(quests) } -- the second number also counts quests in collapsed zones
+  for i = 1, n or 0 do
+    local title, _, _, _, _, isComplete, _, questID = GetQuestLogTitle(i)
+    t[#t + 1] = tostring(title) .. ":" .. tostring(questID) .. ":" .. tostring(isComplete) .. (isCollapsedZone(i) and "-" or "")
+  end
+  return table.concat(t, "|")
+end
+
+local function withZonesOpen(read)
+  local closed = {}
+  for i = 1, (GetNumQuestLogEntries() or 0) do
+    local title = isCollapsedZone(i)
+    if title then closed[title] = true end
+  end
+  if not next(closed) or not ExpandQuestHeader then
+    logLook = nil
+    return read()
+  end
+  reading = true
+  pcall(ExpandQuestHeader, 0) -- 0 = all of them
+  local ok, err = pcall(read)
+  if CollapseQuestHeader then
+    for i = (GetNumQuestLogEntries() or 0), 1, -1 do -- never 0: that would close every zone
+      local title, _, _, isHeader = GetQuestLogTitle(i)
+      if title and isHeader and closed[title] and not isCollapsedZone(i) then pcall(CollapseQuestHeader, i) end
+    end
+  end
+  reading = false
+  logLook = lookOfLog()
+  if not ok then error(err, 0) end
+end
+
 local function dumpQuests(lines)
   lines[#lines + 1] = ""
   lines[#lines + 1] = "===== QUEST LOG ====="
@@ -103,19 +148,19 @@ local function dumpQuests(lines)
   end
 
   if GetQuestLogTitle and GetNumQuestLogEntries then
-    if ExpandQuestHeader then pcall(ExpandQuestHeader, 0) end -- open collapsed zones so nothing is skipped
-    local n = GetNumQuestLogEntries() or 0
-    for i = 1, n do
-      local title, level, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-      if title then
-        if isHeader then
-          lines[#lines + 1] = "-- " .. title .. " --"
-        else
-          local status = (isComplete == 1 or isComplete == true) and "COMPLETE (turn in)" or (isComplete == -1 and "FAILED" or "in progress")
-          lines[#lines + 1] = string.format("%s | %s | %s | %s | %s", tostring(questID or "?"), tostring(level or "?"), title, status, objectivesOf(i, questID))
+    withZonesOpen(function()
+      for i = 1, (GetNumQuestLogEntries() or 0) do
+        local title, level, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+        if title then
+          if isHeader then
+            lines[#lines + 1] = "-- " .. title .. " --"
+          else
+            local status = (isComplete == 1 or isComplete == true) and "COMPLETE (turn in)" or (isComplete == -1 and "FAILED" or "in progress")
+            lines[#lines + 1] = string.format("%s | %s | %s | %s | %s", tostring(questID or "?"), tostring(level or "?"), title, status, objectivesOf(i, questID))
+          end
         end
       end
-    end
+    end)
   elseif C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
     local n = C_QuestLog.GetNumQuestLogEntries() or 0
     for i = 1, n do
@@ -272,14 +317,15 @@ local function readQuestLog()
     end
   end
   if GetQuestLogTitle and GetNumQuestLogEntries then
-    if ExpandQuestHeader then pcall(ExpandQuestHeader, 0) end
-    for i = 1, (GetNumQuestLogEntries() or 0) do
-      local title, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-      if title and not isHeader then
-        if questID then inLog[questID] = true end
-        addObjectives(i, questID)
+    withZonesOpen(function()
+      for i = 1, (GetNumQuestLogEntries() or 0) do
+        local title, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+        if title and not isHeader then
+          if questID then inLog[questID] = true end
+          addObjectives(i, questID)
+        end
       end
-    end
+    end)
   elseif C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
     for i = 1, (C_QuestLog.GetNumQuestLogEntries() or 0) do
       local info = C_QuestLog.GetInfo(i)
@@ -414,9 +460,16 @@ local tipCache = {}
 local logChanged = CreateFrame("Frame")
 logChanged:RegisterEvent("QUEST_LOG_UPDATE")
 logChanged:RegisterEvent("QUEST_TURNED_IN")
+pcall(logChanged.RegisterEvent, logChanged, "QUEST_ACCEPTED")
+pcall(logChanged.RegisterEvent, logChanged, "QUEST_REMOVED")
 logChanged:RegisterEvent("BAG_UPDATE")
 logChanged:RegisterEvent("BANKFRAME_OPENED")
-logChanged:SetScript("OnEvent", function() tipCache = {} end)
+logChanged:SetScript("OnEvent", function(_, event)
+  -- Our own opening and closing of zones lands here too, maybe a moment later. Clearing the cache
+  -- for it would read the log again, fold again, and so on for as long as a tooltip is up.
+  if event == "QUEST_LOG_UPDATE" and (reading or (logLook and logLook == lookOfLog())) then return end
+  tipCache = {}
+end)
 
 local COLOR = { DELETE = "|cffff6060", CHECK = "|cffffd040", KEEP = "|cff60ff60" }
 local LABEL = { DELETE = "Not needed", CHECK = "Check yourself", KEEP = "Keep" }

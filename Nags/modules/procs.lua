@@ -271,6 +271,7 @@ NS.Register("procs", {
       f.v:SetLeft(math.max(0, left))
       if left <= 0 then -- burned out: the procs have a fixed length
         hideFrame(p)
+        if p.active then p.burned = true end -- a real proc, not /procping test
         p.active = false
         update()
       end
@@ -373,6 +374,7 @@ NS.Register("procs", {
     if moving or not db then return end
     for _, p in ipairs(PROCS) do
       local on = ctx.Allowed() and not (db.off and db.off[p.key])
+      if p.burned and findProc(p) == false then p.burned = nil end -- seen gone: the next one is a new proc
       if p.container then
         pcall(p.container.SetEnabled, p.container, on)
         if on then p.container:Show() else p.container:Hide() end
@@ -382,8 +384,13 @@ NS.Register("procs", {
         hideFrame(p)
       else
         local has, exp = findProc(p)
-        -- burned out, but the game hasn't dropped the buff yet: don't show it (and play its sound) again
-        if has and type(exp) == "number" and exp > 0 and exp <= GetTime() then has = false end
+        -- burned out, but the game hasn't dropped the buff yet: don't show it (and play its sound) again.
+        -- With no end time to go by, that holds until the buff has been seen gone.
+        if has then
+          local timed = type(exp) == "number" and exp > 0
+          if timed and exp > GetTime() then p.burned = nil
+          elseif timed or p.burned then has = false end
+        end
         if has then
           if not p.active then playProcSound(p) end
           local endsAt = (type(exp) == "number" and exp > 0) and exp

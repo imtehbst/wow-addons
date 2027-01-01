@@ -229,6 +229,11 @@ assert L.eval("frames.NagsDemonArmorButton.shown") is False
 # under a minute left: back up
 L.execute("BUFFS[1].expirationTime = T + 30; fire('UNIT_AURA', 'player'); run(); for _ = 1, 3 do tick(); run() end")
 assert L.eval("frames.NagsDemonArmorButton.shown") is True
+# /demonskin: seconds under two minutes, minutes from there
+for left, want in ((61, "(61 sec left)"), (119, "(119 sec left)"), (120, "(2 min left)"), (1800, "(30 min left)")):
+    L.execute("printed = {}; BUFFS[1].expirationTime = T + %d; fire('UNIT_AURA', 'player'); SlashCmdList.NAGSDEMONARMOR('')" % left)
+    assert want in L.eval("printed[1]"), (left, L.eval("printed[1]"))
+L.execute("BUFFS[1].expirationTime = T + 30; fire('UNIT_AURA', 'player'); run()")
 # mounted: quiet; back up once you dismount
 L.execute("MOUNTED = true; tick(); run()")
 assert L.eval("frames.NagsDemonArmorButton.shown") is False
@@ -495,6 +500,27 @@ L = pal("GROUP = 1; IsInRaid = function() return false end")
 assert pup(L) and L.eval("frames.RFNagWarning.shown") is not True and L.eval("frames.NagsPalAuraWarning.shown") is not True
 L.execute("fire('PLAYER_REGEN_DISABLED'); INCOMBAT = true; " + HOLD)
 assert not pup(L) and L.eval("frames.RFNagWarning.shown") is True and L.eval("frames.NagsPalAuraWarning.shown") is True
+# a healing or damage paladin isn't told to cast Righteous Fury; a tank, or one with no role (or a role the game hides), still is
+for r in ("HEALER", "DAMAGER"):
+    L = pal("ROLES.player = '%s'" % r)
+    assert L.eval("lab.t") == "No aura, blessing!" and L.eval("attr.spell") == "Spell465", (r, L.eval("lab.t"))
+    buffs(L, AU, BL); assert not pup(L), r
+    L.execute("printed = {}; SlashCmdList.NAGSPALADIN('')")
+    line = [x for x in L.eval("printed").values() if "Righteous Fury: " in x][0]
+    assert "role" in line and "not learned" not in line and "Button casts" not in line, line
+    L.execute("ROLES.player = 'TANK'; " + HOLD); assert pup(L) and L.eval("lab.t") == "No Righteous Fury!", r  # switched to tanking
+L = pal("ROLES.player = 'HEALER'; IsPlayerSpell = function(id) return id ~= 25780 end; printed = {}"); L.execute("SlashCmdList.NAGSPALADIN('')")
+assert any("Righteous Fury: not learned yet" in x for x in L.eval("printed").values())
+for setup in ("ROLES.player = 'TANK'", "", "issecretvalue = function(v) return v == 'HEALER' end; ROLES.player = 'HEALER'",
+              "UnitGroupRolesAssigned = function() error('no') end", "UnitGroupRolesAssigned = nil"):
+    assert pal(setup).eval("lab.t") == "No Righteous Fury, aura, blessing!", setup
+# set by hand as the tank while your role says damage: the button leaves it out, so the red box must speak up (unless you unticked that part)
+PARTY = "GROUP = 1; IsInRaid = function() return false end; ROLES.player = '%s'; NagsDB = { data = { rf = { tank = 'Me' } }, modules = { paladin_rf = { enabled = %s, where = { raid = true } } } }"
+assert pal(PARTY % ("DAMAGER", "true")).eval("frames.RFNagWarning.shown") is True
+assert pal(PARTY % ("DAMAGER", "false")).eval("frames.RFNagWarning.shown") is not True
+assert pal(PARTY % ("TANK", "true")).eval("frames.RFNagWarning.shown") is not True  # the button has it
+L = pal("GROUP = 1; IsInRaid = function() return false end; ROLES.player = 'HEALER'")
+assert L.eval("frames.RFNagWarning.shown") is not True  # a healer isn't the tank: no box either
 # a second fight without an aura sounds again
 L.execute("INCOMBAT = false; fire('PLAYER_REGEN_ENABLED')"); buffs(L, RF, AU, BL); buffs(L, RF, BL)
 L.execute("sounds = 0; INCOMBAT = true; fire('PLAYER_REGEN_DISABLED'); " + HOLD)
@@ -519,6 +545,27 @@ L.execute("BUFFS[2] = { name = 'Insight', spellId = 777, expirationTime = T + 10
 assert arc("bluedragon") is False and arc("insight") is True
 L.execute("SlashCmdList.PROCPING('on dragon')")
 assert arc("bluedragon") is True
+
+# a proc the game gives no end time for: the arc burns once and stays away until the buff is seen gone
+for none in ("0", "nil"):
+    L, ns = login("PRIEST", "played = {}; PlaySound = function(id) played[#played + 1] = id end")
+    GO = "BUFFS = { { name = 'Insight', spellId = 777, expirationTime = %s } }; fire('UNIT_AURA', 'player')" % none
+    BURN = "T = T + 11; if frames.ProcPing_insight.shown then frames.ProcPing_insight._OnUpdate() end; fire('UNIT_AURA', 'player')"
+    L.execute(GO)
+    assert arc("insight") is True and len(played()) == 1
+    for _ in range(3):
+        L.execute(BURN)
+        assert arc("insight") is False and len(played()) == 1, (none, "replayed", len(played()))
+    # buffs hidden in a fight is "can't tell", not "gone"
+    L.execute("C_Secrets = { ShouldAurasBeSecret = function() return true end }; fire('UNIT_AURA', 'player'); C_Secrets = nil; fire('UNIT_AURA', 'player')")
+    assert arc("insight") is False and len(played()) == 1, (none, "replayed after a fight")
+    L.execute("BUFFS = {}; fire('UNIT_AURA', 'player'); " + GO)  # gone, then a new proc
+    assert arc("insight") is True and len(played()) == 2, none
+    # burned out, then gone while the alert was off: the next proc after switching it on shows
+    L.execute(BURN + "; SlashCmdList.PROCPING('off insight'); BUFFS = {}; fire('UNIT_AURA', 'player'); SlashCmdList.PROCPING('on insight'); " + GO)
+    assert arc("insight") is True and len(played()) == 3, none
+    L.execute(BURN + "; BUFFS[1].expirationTime = T + 10; fire('UNIT_AURA', 'player')")  # a real end time: a new proc
+    assert arc("insight") is True and len(played()) == 4, none
 
 # combat log: on in a raid and off again outside, with Advanced Combat Logging; one you started yourself is never touched
 LOG = "ZONE = 'raid'; IsInInstance = function() return ZONE ~= 'none', ZONE end; LoggingCombat = function(on) if on ~= nil then LOGGING = on end return LOGGING end; "
