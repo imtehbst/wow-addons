@@ -242,6 +242,41 @@ local function makeCtx(key, info, data)
 end
 
 -------------------------------------------------------------------------------
+-- Moving and placing the click-to-cast buttons
+-------------------------------------------------------------------------------
+-- The game refuses to move a secure button in combat, so a drag still going when
+-- a fight starts is ended (and saved) just before the lock, and a button that
+-- should go back to its spot mid-fight (/thorns reset) does so when the fight ends.
+
+local endDrag       -- ends the drag in progress, nil when there is none
+local placeLater = {}
+
+function NS.ShiftDrag(btn, saved)
+  btn:SetMovable(true)
+  btn:SetClampedToScreen(true)
+  btn:RegisterForDrag("LeftButton")
+  local function stop()
+    endDrag = nil
+    btn:StopMovingOrSizing()
+    local p, _, rp, x, y = btn:GetPoint()
+    saved.point = { p, rp, x, y }
+  end
+  btn:SetScript("OnDragStart", function()
+    if IsShiftKeyDown() and not InCombatLockdown() then endDrag = stop; btn:StartMoving() end
+  end)
+  btn:SetScript("OnDragStop", function() if endDrag == stop then stop() end end)
+end
+
+-- to where it was dragged, else x, y from the middle of the screen
+function NS.PlaceButton(btn, saved, x, y)
+  if InCombatLockdown() then placeLater[btn] = function() NS.PlaceButton(btn, saved, x, y) end return end
+  btn:ClearAllPoints()
+  local pt = saved.point
+  if pt then btn:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+  else btn:SetPoint("CENTER", UIParent, "CENTER", x, y) end
+end
+
+-------------------------------------------------------------------------------
 -- In-combat stand-in for click-to-cast reminders
 -------------------------------------------------------------------------------
 -- The game locks secure (clickable) buttons in combat, so a reminder button
@@ -272,17 +307,23 @@ function NS.CombatStandIn(ctx, btn, icon, label)
   end
 
   -- position is copied before lockdown starts (buttons always sit on UIParent)
+  local placed
   local function place()
+    placed = true
     f:SetSize(btn:GetSize())
     local p, _, rp, x, y = btn:GetPoint()
     f:ClearAllPoints()
-    if p then f:SetPoint(p, UIParent, rp, x, y) else f:SetPoint("CENTER") end
+    local pt = ctx.db.point -- a /reload in mid-fight: the button isn't placed yet, its saved spot is known
+    if p then f:SetPoint(p, UIParent, rp, x, y)
+    elseif pt then f:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+    else f:SetPoint("CENTER") end
   end
 
   local stand = {}
   function stand.Show()
     if InCombatLockdown() then
       if not ctx.CombatShow() then return end
+      if not placed then place() end -- a /reload in mid-fight: no combat start to do it
       copy()
       f:Show()
     else
@@ -466,7 +507,12 @@ gate:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 gate:RegisterEvent("PLAYER_ENTERING_WORLD")
 gate:SetScript("OnEvent", function(_, event)
   auraCache = nil -- buffs can turn hidden / readable here
-  if event == "PLAYER_REGEN_DISABLED" then
+  if event == "PLAYER_REGEN_ENABLED" then
+    local later = placeLater
+    placeLater = {}
+    for _, place in pairs(later) do place() end
+  elseif event == "PLAYER_REGEN_DISABLED" then
+    if endDrag then endDrag() end
     -- a held test / unlocked button can't stay up in combat
     if NS.unlocked then
       NS.SetUnlocked(false)

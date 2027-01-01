@@ -84,17 +84,7 @@ NS.Register("censer", {
   label:SetPoint("TOP", btn, "BOTTOM", 0, -4)
   label:SetText("No " .. BUFF .. "!")
 
-  btn:SetMovable(true)
-  btn:SetClampedToScreen(true)
-  btn:RegisterForDrag("LeftButton")
-  btn:SetScript("OnDragStart", function(self)
-    if IsShiftKeyDown() and not InCombatLockdown() then self:StartMoving() end
-  end)
-  btn:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rp, x, y = self:GetPoint()
-    db.point = { p, rp, x, y }
-  end)
+  NS.ShiftDrag(btn, db)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Nags: Censer")
@@ -104,13 +94,7 @@ NS.Register("censer", {
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  local function placeButton()
-    if InCombatLockdown() then return end
-    btn:ClearAllPoints()
-    local pt = db.point
-    if pt then btn:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
-    else btn:SetPoint("CENTER", UIParent, "CENTER", -70, 120) end -- left of OilNag's spot
-  end
+  local function placeButton() NS.PlaceButton(btn, db, -70, 120) end -- left of OilNag's spot
 
   -------------------------------------------------------------------------------
   -- Updating
@@ -123,8 +107,8 @@ NS.Register("censer", {
   local function update()
     if ctx.testing then return end -- held up by Test / Unlock on the options page
     if not db or (InCombatLockdown() and not ctx.CombatShow()) then return end
-    local need = ctx.Allowed() and not plain(UnitIsDeadOrGhost("player"))
-      and itemCount() > 0 and hasBuff() == false
+    local dead = plain(UnitIsDeadOrGhost("player"))
+    local need = ctx.Allowed() and not dead and itemCount() > 0 and hasBuff() == false
     if need then
       missingSince = missingSince or GetTime()
       if GetTime() - missingSince < CONFIRM then need = false end
@@ -139,7 +123,7 @@ NS.Register("censer", {
       end
       alerted = true
     else
-      stand.Hide(hasBuff() == true or itemCount() == 0 or not ctx.Allowed())
+      stand.Hide(hasBuff() == true or dead or itemCount() == 0 or not ctx.Allowed())
       if hasBuff() == true or not ctx.Allowed() then alerted = false end
     end
   end

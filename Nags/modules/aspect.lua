@@ -107,17 +107,7 @@ NS.Register("aspect", {
   label:SetPoint("TOP", btn, "BOTTOM", 0, -4)
   label:SetText("No Aspect up!")
 
-  btn:SetMovable(true)
-  btn:SetClampedToScreen(true)
-  btn:RegisterForDrag("LeftButton")
-  btn:SetScript("OnDragStart", function(self)
-    if IsShiftKeyDown() and not InCombatLockdown() then self:StartMoving() end
-  end)
-  btn:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rp, x, y = self:GetPoint()
-    db.point = { p, rp, x, y }
-  end)
+  NS.ShiftDrag(btn, db)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Nags: Aspect")
@@ -127,13 +117,7 @@ NS.Register("aspect", {
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  local function placeButton()
-    if InCombatLockdown() then return end
-    btn:ClearAllPoints()
-    local pt = db.point
-    if pt then btn:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
-    else btn:SetPoint("CENTER", UIParent, "CENTER", 0, 120) end -- a bit below ThornsNag's spot
-  end
+  local function placeButton() NS.PlaceButton(btn, db, 0, 120) end -- a bit below ThornsNag's spot
 
   -------------------------------------------------------------------------------
   -- Updating
