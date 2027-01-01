@@ -120,4 +120,109 @@ expect("same, for an item whose own quest is done", g.tip(106), "Check yourself"
 lua.execute("log = { 20 }; broken = true")
 g.fire("QUEST_LOG_UPDATE")
 expect("Questie can't answer the delivery question", g.tip(101), "Check yourself")
+
+# Collapsed quest zones: read, then closed again just as they were, for /bagdump, /bagdump check and the tooltip.
+# The game answers a fold with QUEST_LOG_UPDATE, straight away or a moment later; that must not set off another read.
+ZONES = r"""
+ZONES = {
+  { name = "Ashenvale", quests = { { 30, "Old Bone" } } },
+  { name = "Barrens", shut = true, quests = { { 31, "Spare Key" }, { 32, "Nothing" } } },
+  { name = "Darkshore", quests = {} },
+  { name = "Durotar", shut = true, quests = { { 33, "Finished Bone" } } },
+}
+names[105], names[106], names[107] = "Spare Key", "Finished Bone", "New Item"
+bags[0] = { { id = 101 }, { id = 105 }, { id = 106 }, { id = 107 } }
+folds, pending = 0, 0
+function UnitName() return "Me" end
+function UnitLevel() return 10 end
+function UnitClass() return "Mage" end
+local function rows()
+  local t = {}
+  for _, z in ipairs(ZONES) do
+    t[#t + 1] = z
+    if not z.shut then for _, q in ipairs(z.quests) do t[#t + 1] = q end end
+  end
+  return t
+end
+function GetNumQuestLogEntries()
+  local n = 0
+  for _, z in ipairs(ZONES) do n = n + #z.quests end
+  return #rows(), n
+end
+function GetQuestLogTitle(i)
+  local r = rows()[i]
+  if not r then return end
+  if r.quests then return r.name, 0, nil, true, r.shut and true or false, nil, nil, 0 end
+  return "Quest" .. r[1], 10, nil, false, false, nil, nil, r[1]
+end
+function GetNumQuestLeaderBoards() return 1 end
+function GetQuestLogLeaderBoard(_, i) if broken then error("bad read") end return rows()[i][2] .. ": 0/1", "item", false end
+local function fold(i, shut)
+  folds = folds + 1
+  if i == 0 then
+    if shut then wiped = true end
+    for _, z in ipairs(ZONES) do z.shut = shut end
+  else rows()[i].shut = shut end
+  if LATE then pending = pending + 1 else fire("QUEST_LOG_UPDATE") end
+end
+function ExpandQuestHeader(i) fold(i, false) end
+function CollapseQuestHeader(i) fold(i, true) end
+function settle() while pending > 0 do pending = 0; fire("QUEST_LOG_UPDATE") end end
+function state() local t = {} for _, z in ipairs(ZONES) do t[#t + 1] = z.shut and "-" or "+" end return table.concat(t) end
+function dump() SlashCmdList["BAGDUMP"](""); return shown end
+"""
+
+
+def zones(extra=""):
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(STUB + ZONES + extra)
+    lua.execute(src)
+    return lua, lua.globals()
+
+
+for late in ("false", "true"):
+    when = "(update %s)" % ("a moment later" if late == "true" else "straight away")
+    lua, g = zones("LATE = " + late)
+    expect("/bagdump lists a quest in a collapsed zone " + when, g.dump(), "33 | 10 | Quest33")
+    expect("/bagdump leaves the zones as they were " + when, g.state(), "+-+-")
+    g.settle()
+    expect("/bagdump check sees a collapsed zone's quest " + when, g.check().split("= KEEP")[1], "Finished Bone")
+    expect("/bagdump check leaves the zones as they were " + when, g.state(), "+-+-")
+    g.settle()
+    expect("tooltip sees a collapsed zone's quest " + when, g.tip(105), "Keep")
+    expect("tooltip leaves the zones as they were " + when, g.state(), "+-+-")
+    lua.execute("folds = 0; for _ = 1, 20 do settle(); tip(105) end")
+    expect("holding the mouse on the item doesn't read the log again " + when, "folds: %s." % g.folds, "folds: 0.")
+    expect("never closes every zone at once " + when, str(g.wiped), "None")
+    # real changes still refresh the verdict
+    lua.execute('ZONES[1].quests[2] = { 40, "New Item" }; settle(); before = tip(107); fire("QUEST_LOG_UPDATE")')
+    expect("a new quest refreshes the verdict " + when, g.tip(107), "Keep")
+    lua.execute('settle(); ZONES[2].quests[1] = { 41, "Nothing" }; fire("QUEST_REMOVED")')
+    expect("a quest swapped inside a collapsed zone refreshes it " + when, g.tip(105), "Check yourself")
+    lua.execute('settle(); ZONES[2].shut = false; fire("QUEST_LOG_UPDATE")')
+    g.tip(105)
+    expect("a zone you opened yourself stays open " + when, g.state(), "+++-")
+
+lua, g = zones("for _, z in ipairs(ZONES) do z.shut = nil end")
+g.dump(), g.check(), g.tip(105)
+expect("nothing collapsed: no folding at all", "folds: %s." % g.folds, "folds: 0.")
+lua, g = zones("broken = true; print = function() end")
+g.dump()
+expect("zones are closed again even if the read fails", g.state(), "+-+-")
+
+# objective text that hasn't loaded yet (" : 0/1") must not leave a wrong "Not needed" behind
+for folded in (True, False):
+    lua, g = zones("" if folded else "for _, z in ipairs(ZONES) do z.shut = nil end")
+    when = "(a zone collapsed)" if folded else "(no zone collapsed)"
+    lua.execute('''
+      Questie = { started = true }
+      QuestieLoader = { ImportModule = function() return {
+        QueryItemSingle = function(_, key) return key == "name" and "Known" or nil end,
+        QueryQuestSingle = function(_, key) return key == "name" and "Known" or nil end } end }
+      realBoard = GetQuestLogLeaderBoard
+      GetQuestLogLeaderBoard = function() return " : 0/1", "item", false end
+    ''')
+    expect("text still loading: not sure yet " + when, g.tip(105), "Check yourself")
+    lua.execute('GetQuestLogLeaderBoard = realBoard; settle(); fire("QUEST_LOG_UPDATE")')
+    expect("text loaded: the verdict corrects itself " + when, g.tip(105), "Keep")
 sys.exit(1 if fails else 0)
