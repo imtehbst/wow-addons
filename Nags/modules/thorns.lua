@@ -72,10 +72,16 @@ NS.Register("thorns", {
 
   local REFRESH = 30 -- remind again when Thorns has less than this many seconds left
 
-  local function knowsThorns() -- learned at level 6
-    if not IsPlayerSpell then return true end -- can't check: assume yes
-    for id in pairs(THORNS_IDS) do if IsPlayerSpell(id) then return true end end
-    return false
+  -- false only below level 6, where Thorns is learned: Forever may use other spell IDs, and then
+  -- "not known" must not silence the reminder for every druid
+  local function knowsThorns()
+    for id in pairs(THORNS_IDS) do
+      local ok, known = pcall(IsPlayerSpell, id)
+      if not ok or issecret(known) or known then return true end
+    end
+    local ok, level = pcall(UnitLevel, "player")
+    level = ok and plain(level) or nil
+    return not (level and level > 0 and level < 6)
   end
 
   local db = ctx.db

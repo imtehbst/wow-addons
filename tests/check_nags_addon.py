@@ -603,6 +603,13 @@ SIZED = ("made = {}; local cf = CreateFrame; CreateFrame = function(k, n, ...) l
 L, ns = login("WARLOCK", SIZED + ON % "demonarmor" + "INCOMBAT = true")
 L.execute(HOLD)
 assert L.eval("(function() for _, o in ipairs(made) do if o.shown then return o.sized end end end)()") is True
+# ...the saved one, as the button itself can't be placed until the fight ends
+L, ns = login("WARLOCK", "made = {}; local cf = CreateFrame; CreateFrame = function(k, n, ...) local o = cf(k, n, ...); if k == 'Frame' and n == nil then made[#made + 1] = o end "
+              "if n == 'NagsDemonArmorButton' then rawset(o, 'GetPoint', function() end) end "
+              "rawset(o, 'SetPoint', function(_, ...) o.at = { ... } end) return o end; " + ON % "demonarmor"
+              + "NagsDB.data = { demonarmor = { point = { 'TOPLEFT', 'TOPLEFT', 33, -44 } } }; INCOMBAT = true")
+L.execute(HOLD)
+assert L.eval("(function() for _, o in ipairs(made) do if o.shown then return o.at[1] .. o.at[4] .. o.at[5] end end end)()") == "TOPLEFT33-44"
 # dying (or mounting) mid-fight takes the in-combat copy away, as it does for Aspect, though your buffs are hidden
 for cls, key, setup, ends in (("HUNTER", "trueshot", "", ("UnitIsDeadOrGhost = function() return true end", "MOUNTED = true")),
                               ("HUNTER", "aspect", "", ("UnitIsDeadOrGhost = function() return true end", "MOUNTED = true")),
@@ -616,8 +623,12 @@ for cls, key, setup, ends in (("HUNTER", "trueshot", "", ("UnitIsDeadOrGhost = f
         assert not copy(L), (key, end)
 # a druid too low to know Thorns (level 6) isn't told to cast it
 TANK = 'GROUP = 1; CLASSES = { raid1 = "WARRIOR" }; ROLES = { raid1 = "TANK" }; '
-for known, want in (("true", True), ("false", False)):
-    L, ns = login("DRUID", TANK + "IsPlayerSpell = function() return %s end" % known)
+# (from level 6 on "not known" can also mean Forever uses other spell IDs, and the check itself can fail or be hidden: still reminded)
+for known, want in (("return true", True), ("return false end; LEVELS.player = 5; x = function()", False), ("return false end; LEVELS.player = 6; x = function()", True),
+                    ("return false end; LEVELS.player = 30; x = function()", True), ("return false end; LEVELS.player = 0; x = function()", True),
+                    ("error('no') end; LEVELS.player = 5; x = function()", True),
+                    ("return 'hid' end; LEVELS.player = 5; issecretvalue = function(v) return v == 'hid' end; x = function()", True)):
+    L, ns = login("DRUID", TANK + "IsPlayerSpell = function() %s end" % known)
     L.execute(HOLD)
     assert (L.eval("frames.ThornsNagButton.shown") is True) is want, known
 # the tank changes: the new one's Righteous Fury must be seen missing for a moment too, not flagged on the first look

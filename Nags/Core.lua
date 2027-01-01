@@ -313,7 +313,10 @@ function NS.CombatStandIn(ctx, btn, icon, label)
     f:SetSize(btn:GetSize())
     local p, _, rp, x, y = btn:GetPoint()
     f:ClearAllPoints()
-    if p then f:SetPoint(p, UIParent, rp, x, y) else f:SetPoint("CENTER") end
+    local pt = ctx.db.point -- a /reload in mid-fight: the button isn't placed yet, its saved spot is known
+    if p then f:SetPoint(p, UIParent, rp, x, y)
+    elseif pt then f:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+    else f:SetPoint("CENTER") end
   end
 
   local stand = {}
