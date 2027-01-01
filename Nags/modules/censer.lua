@@ -94,7 +94,9 @@ NS.Register("censer", {
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  local function placeButton() NS.PlaceButton(btn, db, -70, 120) end -- left of OilNag's spot
+  local _, class = UnitClass("player")
+  local startX = class == "HUNTER" and -140 or -70 -- left of OilNag's spot; for a hunter Trueshot is there, so one further
+  local function placeButton() NS.PlaceButton(btn, db, startX, 120) end
 
   -------------------------------------------------------------------------------
   -- Updating

@@ -661,6 +661,20 @@ assert L.eval("frames.ThornsNagClearcasting.shown") is True
 L.execute("timers = held; run()")
 assert L.eval("frames.ThornsNagClearcasting.shown") is False
 
+# starting spots: no class has two buttons (52 px, with the line of text under each) on top of each other
+def spots(cls, setup=""):
+    L, ns = login(cls, "at = {}; local cf = CreateFrame; CreateFrame = function(k, n, p, t) local o = cf(k, n, p, t); if t == 'SecureActionButtonTemplate' then "
+                  "rawset(o, 'SetPoint', function(_, _, _, _, x, y) at[n] = { x = x, y = y } end) end return o end; " + setup)
+    return {n: (p.x, p.y) for n, p in L.eval("at").items()}
+for cls in ("DRUID", "HUNTER", "PALADIN", "WARLOCK", "MAGE"):
+    at = sorted(spots(cls).items())
+    for i, (a, (ax, ay)) in enumerate(at):
+        for b, (bx, by) in at[i + 1:]:
+            assert abs(ax - bx) >= 52 or abs(ay - by) >= 52 + 20, (cls, a, b)
+    assert spots(cls)["CenserNagButton"] == ((-140, 120) if cls == "HUNTER" else (-70, 120)), cls
+# a Censer button you dragged yourself stays where you put it
+assert spots("HUNTER", "NagsDB = { data = { censer = { point = { 'CENTER', 'CENTER', 5, 6 } } } }")["CenserNagButton"] == (5, 6)
+
 # every part listed in Nags.toc is tested above; a new one needs its own check here
 TESTED = {"thorns", "procs", "oil", "censer", "rf", "palaura", "paladin", "aspect", "trueshot", "demonarmor", "combatlog"}
 parts = {f[8:-4] for f in files if f.startswith("modules/")}
